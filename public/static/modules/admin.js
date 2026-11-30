@@ -2360,25 +2360,30 @@ const AdminModule = (() => {
 
     await Promise.all(promises);
 
-    // 미리보기에 없는 기존 회차 제거 (막차 이후 시간 정리)
-    // 단, 예약이 있는 회차는 삭제하지 않고 운휴 처리
+    // 이번 생성 범위에 없는 기존 회차 정리
+    // - 예약이 있는 회차: 운휴로 바꾸지 않고 그대로 둔다 (관리자가 지정하지 않은 운휴 금지)
+    // - 예약이 없는 회차: 삭제 전에 반드시 확인을 받는다
     const newTimes = new Set(rows.map(r => r.depTime));
     const toRemove = (existRes.data||[]).filter(s => !newTimes.has(s.time));
-    const removePromises = [];
+    const removable = [];
+    let keptWithRes = 0;
     for (const s of toRemove) {
       const resCheck = await API.get(`/api/reservations?regionId=${regionId}&scheduleId=${s.id}`);
       const hasRes = (resCheck.data||[]).some(r => r.status !== 'cancelled' && r.status !== 'refunded');
-      if (hasRes) {
-        // 예약 있음 → 삭제 대신 운휴 처리
-        removePromises.push(API.put(`/api/schedules/${regionId}/${s.id}`, { status: 'suspended' }));
-      } else {
-        removePromises.push(API.delete(`/api/schedules/${regionId}/${s.id}`));
+      if (hasRes) keptWithRes++; else removable.push(s);
+    }
+    let removed = 0;
+    if (removable.length) {
+      const list = removable.map(s => s.time).join(', ');
+      if (confirm(`이번 범위에 없는 기존 회차 ${removable.length}건(${list})을 삭제할까요?\n[취소]를 누르면 그대로 둡니다.`)) {
+        await Promise.all(removable.map(s => API.delete(`/api/schedules/${regionId}/${s.id}`)));
+        removed = removable.length;
       }
     }
-    await Promise.all(removePromises);
+    const kept = toRemove.length - removed;
 
     document.getElementById('auto-schedule-modal').classList.add('hidden');
-    Utils.toast(`${added}개 회차 생성/업데이트 완료${toRemove.length ? ` (범위 밖 ${toRemove.length}건 정리)` : ''}`, 'success');
+    Utils.toast(`${added}개 회차 생성/업데이트 완료${removed ? ` (범위 밖 ${removed}건 삭제)` : ''}${kept ? ` · 범위 밖 기존 회차 ${kept}건은 그대로 유지${keptWithRes ? `(예약 있음 ${keptWithRes}건 포함)` : ''}` : ''}`, 'success');
     schedulesPage().then(html => { document.getElementById('app').innerHTML = html; });
   };
 
