@@ -2880,7 +2880,7 @@ const AdminModule = (() => {
       document.getElementById('sd-from').value = sd.effective_from||'';
       document.getElementById('sd-to').value = sd.effective_to||'';
       document.getElementById('sd-active').checked = !!sd.is_active;
-      document.querySelector('#app button[onclick*="saveSpecialDiscount"]').onclick = () => AdminModule.saveSpecialDiscount(sd.id);
+      document.querySelector('.modal-overlay button[onclick*="saveSpecialDiscount"]').onclick = () => AdminModule.saveSpecialDiscount(sd.id);
     }, 100);
   };
 
@@ -2900,7 +2900,7 @@ const AdminModule = (() => {
     if (!body.name) { Utils.toast('할인명을 입력해주세요', 'warning'); return; }
     const method = existingId ? 'put' : 'post';
     const url = existingId ? `/api/special-discounts/${existingId}` : '/api/special-discounts';
-    await API[method](url, body);
+    const sdR = await API[method](url, body); if (sdR && sdR.success === false) { Utils.toast(sdR.error || "저장에 실패했습니다", "error"); return; }
     Utils.closeModal();
     Utils.toast('저장되었습니다', 'success');
     faresPage().then(html => { document.getElementById('app').innerHTML = html; });
