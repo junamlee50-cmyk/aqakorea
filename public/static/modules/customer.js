@@ -1171,7 +1171,7 @@ ${Footer.render()}
     CustomerPages._specialDiscounts = sds; // 이후 쫼 계산에 사용
 
     const sdHtml = sds.map(s => {
-      const isMultiChild = s.target_type === 'family' || s.id === 'sd-multi-child';
+      const isMultiChild = s.id === 'sd-multi-child';
       const emoji = s.name.includes('군인') ? '🪧' : s.name.includes('경찰') ? '👮' : s.name.includes('소방') ? '🚒' : s.name.includes('다자녀') ? '👨\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66' : '✨';
       return `
         <label class="flex items-start gap-3 p-3 bg-white rounded-xl border border-gray-200 cursor-pointer hover:border-blue-300 transition" onclick="CustomerPages.onSpecialDiscountChange()">
@@ -1471,7 +1471,7 @@ ${Footer.render()}
     const activeDiscounts = CustomerPages._specialDiscounts || [];
     const selectedSd = activeDiscounts.find(s => s.id === specialType);
     // 특별할인 계산
-    const sdIsMultiChild = selectedSd ? (selectedSd.target_type === 'family') : false;
+    const sdIsMultiChild = selectedSd ? (selectedSd.id === 'sd-multi-child') : false;
     if (sdIsMultiChild && selectedSd) {
       // 다자녀: 청소년+어린이 자녀 합산
       const youthCount = parseInt(document.getElementById('inp-youth-count')?.value || '0');
@@ -1564,7 +1564,7 @@ ${Footer.render()}
     // 다자녀 인원 불일치 시 결제버튼 비활성화
     const payBtn = document.getElementById('pay-btn');
     const selectedSd2 = (CustomerPages._specialDiscounts||[]).find(s=>s.id===document.querySelector('input[name="special_discount"]:checked')?.value);
-    const multiChildType = selectedSd2?.target_type === 'family';
+    const multiChildType = selectedSd2?.id === 'sd-multi-child';
     if (multiChildType && payBtn) {
       const yc = parseInt(document.getElementById('inp-youth-count')?.value||'0');
       const cc = parseInt(document.getElementById('inp-child-count')?.value||'0');
@@ -1659,7 +1659,7 @@ ${Footer.render()}
     if (pax === 0) { Utils.toast('탑승 인원을 선택해주세요', 'warning'); return; }
     // 다자녀 인원 검증
     const _sdVal2 = (CustomerPages._specialDiscounts||[]).find(s=>s.id===document.querySelector('input[name="special_discount"]:checked')?.value);
-    if (_sdVal2?.target_type === 'family') {
+    if (_sdVal2?.id === 'sd-multi-child') {
       const yc = parseInt(document.getElementById('inp-youth-count')?.value||'0');
       const cc = parseInt(document.getElementById('inp-child-count')?.value||'0');
       const pc = Math.min(2, parseInt(document.getElementById('inp-parent-count')?.value||'2'));
