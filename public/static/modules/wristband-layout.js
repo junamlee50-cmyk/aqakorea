@@ -74,6 +74,8 @@
     if(c.rotation===180){g.translate(0,out.height);g.rotate(-Math.PI/2);}else{g.translate(out.width,0);g.rotate(Math.PI/2);}
     g.drawImage(wide,0,0);return out;
   }
-  const api={validate,commands,render,portrait,labels,toX,INFO,TICK_LEN,isDiag};root.WristbandLayout=api;
+  const LAYOUT_VERSION='tick-shift-v3-len-0.8-w+2.3';
+  function diagInfo(p,c){const pl=commands(p,c);return {layoutVersion:LAYOUT_VERSION,tick:{lenMm:Math.round((250-pl.tick.cx)*100)/100,widthMm:Math.round((pl.tick.cy+pl.offsetY)*100)/100,canvasCx:pl.tick.cx,canvasCy:pl.tick.cy},offsetY:pl.offsetY};}
+  const api={validate,commands,render,portrait,labels,toX,INFO,TICK_LEN,isDiag,diagInfo,LAYOUT_VERSION};root.WristbandLayout=api;
   if(typeof module!=='undefined')module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
