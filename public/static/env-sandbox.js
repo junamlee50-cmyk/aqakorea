@@ -13,6 +13,12 @@
     enter: function () { document.cookie = COOKIE + '; Path=/; Max-Age=28800; SameSite=Lax; Secure'; },
     leave: function () { document.cookie = 'amk_env=; Path=/; Max-Age=0; SameSite=Lax; Secure'; }
   };
+  // 시험환경 사용 중단: 남아 있는 시험 표시(쿠키)는 즉시 지우고 운영 동작으로 되돌린다.
+  if (on) {
+    window.AMK_SANDBOX_ENV.leave();
+    window.AMK_SANDBOX_ENV.active = false;
+    on = false;
+  }
   if (!on) return;
   var RE = /^(amk_admin_|amk_imp$|amk_fail_count$|amk_lock_time$|amk_instant_perm$|amk-res-filter$|amk-issue-|amk-reprint-)/;
   ['localStorage', 'sessionStorage'].forEach(function (name) {

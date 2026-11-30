@@ -490,33 +490,21 @@ const initPageComponents = () => {
       });
     });
   });
-  // 로그인 화면 역할 버튼 → '시험환경 바로 접속' (같은 HTTPS 사이트 안에서 동작)
-  //  - 버튼: 시험 쿠키(amk_env=sbx)를 켜고 같은 탭을 다시 열면, 서버(Caddy)가 /api 를 별도 시험 서버·시험 DB로 보낸다.
-  //  - 시험 서버가 세션을 발급하고 대시보드로 이동. 로그인 정보는 'sbx:' 키로 분리되어 운영 로그인 정보를 덮어쓰지 않는다.
-  //  - 운영 서버의 비밀번호 없는 로그인은 서버 설정(AMK_SANDBOX 없음)으로 404 차단 상태 유지.
-  (async () => {
-    const ROLES = ['admin', 'buyeo', 'tongyeong'];
-    const btns = document.querySelectorAll('.role-quick-btn');
-    if (!btns.length) return;
-    const env = window.AMK_SANDBOX_ENV || { active: false, enter() {}, leave() {} };
-    let sandbox = false;
-    try { sandbox = env.active && (await fetch('/api/admin/dev-login/status')).status === 200; } catch (e) {}
-    const hint = document.querySelector('#role-quick');
-    if (hint && hint.previousElementSibling) hint.previousElementSibling.innerHTML = '<b style="color:#b45309">시험환경 바로 접속</b> · 누르면 비밀번호 없이 시험환경의 해당 역할로 들어갑니다 (실제 예약·계정과 분리)';
-    const go = async (u) => {
-      if (!ROLES.includes(u)) return;
-      if (sandbox) { await AdminModule.devLogin(u); return; }
-      env.enter();
-      location.href = '/admin/login?auto=' + encodeURIComponent(u);
-    };
-    btns.forEach(btn => btn.addEventListener('click', () => go(btn.dataset.u)));
-    if (sandbox) {
-      const auto = new URLSearchParams(location.search).get('auto');
-      if (auto && ROLES.includes(auto)) go(auto);
-    } else if (env.active) {
-      // 시험 쿠키는 있으나 시험 서버가 응답하지 않는 경우: 운영 로그인 화면이 막히지 않도록 해제
-      env.leave();
-    }
+  // 로그인 화면 자주 쓰는 계정 버튼: 아이디 칸만 채운다 (비밀번호는 직접 입력, 시험환경 전환 없음)
+  (() => {
+    const ROLES = { admin: 'admin', buyeo: 'buyeo', tongyeong: 'tongyeong' };
+    // 이전에 남아 있을 수 있는 시험환경 연결 표시 제거
+    try { document.cookie = 'amk_env=; path=/; max-age=0'; } catch (e) {}
+    document.querySelectorAll('.role-quick-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const u = ROLES[btn.dataset.u];
+        if (!u) return;
+        const idEl = document.querySelector('input[autocomplete="username"], #login-id, #admin-username, input[name="username"]');
+        if (idEl) { idEl.value = u; idEl.dispatchEvent(new Event('input', { bubbles: true })); }
+        const pw = document.querySelector('input[type="password"]');
+        if (pw) pw.focus();
+      });
+    });
   })();
   // 숫자 카운터 애니메이션
   document.querySelectorAll('[data-count]').forEach(el => {
