@@ -1743,13 +1743,13 @@ const AdminModule = (() => {
             <div class="grid grid-cols-3 gap-3">
               <div>
                 <label class="block text-xs font-medium text-gray-700 mb-1">총 좌석</label>
-                <input id="auto-total-seats" type="number" value="40" min="1" max="200" readonly
-                  class="w-full border border-gray-200 bg-gray-50 rounded-lg px-3 py-2 text-sm text-gray-500">
+                <input id="auto-total-seats" type="number" value="40" min="1" max="200" oninput="AdminModule.updateAutoSeats()"
+                  class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-green-500 outline-none">
               </div>
               <div>
                 <label class="block text-xs font-medium text-gray-700 mb-1">제외 (운전자+가이드)</label>
-                <input id="auto-exclude-seats" type="number" value="2" min="0" max="10" readonly
-                  class="w-full border border-gray-200 bg-gray-50 rounded-lg px-3 py-2 text-sm text-gray-500">
+                <input id="auto-exclude-seats" type="number" value="2" min="0" max="10" oninput="AdminModule.updateAutoSeats()"
+                  class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-green-500 outline-none">
               </div>
               <div>
                 <label class="block text-xs font-medium text-gray-700 mb-1">고객 가능 정원</label>
@@ -1759,12 +1759,13 @@ const AdminModule = (() => {
             </div>
             <div class="bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-xs text-blue-700">
               <i class="fas fa-info-circle mr-1"></i>
-              총 40석 / 제외 2석(운전자+가이드) / 고객 예약 가능 <strong>38명</strong> |
-              온라인 70%: <strong>27석</strong> / 현장: <strong>11석</strong>
+              <span id="auto-seat-summary">총 40석 / 제외 2석(운전자+가이드) / 고객 예약 가능 <strong>38명</strong> |
+              온라인 70%: <strong>27석</strong> / 현장: <strong>11석</strong></span>
             </div>
             <div>
               <label class="block text-xs font-medium text-gray-700 mb-1">온라인 비율 (%)</label>
               <input id="auto-online-ratio" type="number" value="70" min="0" max="100"
+                oninput="AdminModule.updateAutoSeats()"
                 class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-green-500 outline-none"
                 oninput="AdminModule.previewAutoSchedule()">
             </div>
@@ -2154,13 +2155,28 @@ const AdminModule = (() => {
     document.getElementById('auto-schedule-modal').classList.remove('hidden');
   };
 
+  // 자동 일정 생성: 총 좌석 − 제외 좌석 = 고객 가능 정원 (입력값으로 계산, 범위 보정)
+  const _autoSeats = () => {
+    const total = Math.min(200, Math.max(1, parseInt(document.getElementById('auto-total-seats')?.value) || 40));
+    const exclude = Math.min(10, Math.max(0, parseInt(document.getElementById('auto-exclude-seats')?.value) || 0));
+    const cap = Math.max(1, total - exclude);
+    return { total, exclude, cap };
+  };
+  const updateAutoSeats = () => {
+    const { total, exclude, cap } = _autoSeats();
+    const ratio = Math.min(100, Math.max(0, parseInt(document.getElementById('auto-online-ratio')?.value) || 70));
+    const onl = Math.ceil(cap * ratio / 100);
+    const capEl = document.getElementById('auto-capacity'); if (capEl) capEl.value = cap;
+    const sum = document.getElementById('auto-seat-summary');
+    if (sum) sum.innerHTML = `총 ${total}석 / 제외 ${exclude}석(운전자+가이드) / 고객 예약 가능 <strong>${cap}명</strong> | 온라인 ${ratio}%: <strong>${onl}석</strong> / 현장: <strong>${cap - onl}석</strong>`;
+  };
   const previewAutoSchedule = async () => {
     const first       = document.getElementById('auto-first')?.value;
     const last        = document.getElementById('auto-last')?.value;
     const duration    = parseInt(document.getElementById('auto-duration')?.value) || 45;
     const maintenance = parseInt(document.getElementById('auto-maintenance')?.value) || 10;
     const vCountInput = parseInt(document.getElementById('auto-vehicle-count')?.value) || 2;
-    const cap         = 38; // 항목2: 고정 38명
+    const cap         = _autoSeats().cap; // 총 좌석 − 제외 좌석 (입력값)
     const ratio       = parseInt(document.getElementById('auto-online-ratio')?.value) || 70;
 
     if (!first || !last) { Utils.toast('첫차와 막차 시간을 선택하세요', 'warning'); return; }
@@ -2301,7 +2317,7 @@ const AdminModule = (() => {
 
     const duration    = parseInt(document.getElementById('auto-duration')?.value) || 45;
     const maintenance = parseInt(document.getElementById('auto-maintenance')?.value) || 10;
-    const cap         = 38;
+    const cap         = _autoSeats().cap; // 총 좌석 − 제외 좌석 (입력값)
     const ratio       = parseInt(document.getElementById('auto-online-ratio')?.value) || 70;
     const startDate   = document.getElementById('auto-start-date')?.value || '';
     const endDate     = document.getElementById('auto-end-date')?.value || '';
@@ -8648,7 +8664,7 @@ const backupPage = async () => {
     customersPage, customerDetail,
     smsCampaignPage, smsCampaignNewModal, campTargetChange, smsCampaignSave, sendCampaign,
     mailingPage, mailingAddModal, mailingAddSubmit, mailingDelete,
-    addVehicle, editVehicle, saveVehicle, deleteVehicle, closeVehicleModal, filterVehicles,
+    updateAutoSeats, addVehicle, editVehicle, saveVehicle, deleteVehicle, closeVehicleModal, filterVehicles,
     selectScheduleRegion, addSchedule, editSchedule, saveSchedule, toggleScheduleStatus,
     deleteSchedule, showRecurringModal, addRecTime, generateRecurring, updateSeatPreview,
     showAutoScheduleModal, previewAutoSchedule, confirmAutoSchedule, switchDispatchMode,
