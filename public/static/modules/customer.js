@@ -1888,7 +1888,7 @@ ${Footer.render()}`;
           date: r.date || '-',
           schedule: r.scheduleTime || r.scheduleId || '-',
           pax: r.pax || 1,
-          totalAmount: r.totalPrice || 0,
+          totalAmount: r.totalPrice || 0, originalPrice: r.originalPrice || 0, groupDiscountAmount: r.groupDiscountAmount || 0, specialDiscountAmount: r.specialDiscountAmount || 0,
           name: r.name || '-', phone: r.phone || '-', status: st,
           statusBadge: statusLabelMap[st] || { cls:'bg-gray-100 text-gray-600', label: st },
           cancelable: ['confirmed'].includes(st),
@@ -1996,7 +1996,7 @@ ${Footer.render()}`;
             </div>` : ''}
             <div class="flex justify-between items-center pt-1">
               <span class="text-gray-500 font-medium">결제금액</span>
-              <span class="font-black text-xl text-blue-700">₩${(found.totalAmount||0).toLocaleString()}</span>
+              <span class="font-black text-xl text-blue-700">${(String(found.name||'').startsWith('[테스트]') && !found.totalAmount && (found.originalPrice||0) > 0) ? '₩' + Math.max(0, found.originalPrice - (found.groupDiscountAmount||0) - (found.specialDiscountAmount||0)).toLocaleString() + ' <small style="font-weight:400;font-size:12px;color:#6b7280">(테스트 · 미청구)</small>' : '₩' + (found.totalAmount||0).toLocaleString()}</span>
             </div>
           </div>
 
@@ -2209,7 +2209,7 @@ ${Footer.render()}`;
                   const pd = r.paxDetail || [];
                   return pd.filter(p=>p.type!=='adult').reduce((s,p)=>s+(p.count||0),0);
                 })(),
-                totalAmount: r.totalPrice || 0,
+                totalAmount: r.totalPrice || 0, originalPrice: r.originalPrice || 0, groupDiscountAmount: r.groupDiscountAmount || 0, specialDiscountAmount: r.specialDiscountAmount || 0,
                 name: r.name || '-',
                 phone: r.phone || '-',
                 status: st,
@@ -2232,7 +2232,7 @@ ${Footer.render()}`;
               id: r.reservationNo || r.id, regionName: r.regionName || r.regionId || '-',
               boardingPlace: '-', date: r.date || '-',
               schedule: r.scheduleId || '-', pax: r.pax || 1,
-              totalAmount: r.totalPrice || 0, name: r.name || '-',
+              totalAmount: r.totalPrice || 0, originalPrice: r.originalPrice || 0, groupDiscountAmount: r.groupDiscountAmount || 0, specialDiscountAmount: r.specialDiscountAmount || 0, name: r.name || '-',
               phone: r.phone || '-', status: st,
               statusBadge: statusLabelMap[st] || { cls:'bg-gray-100 text-gray-600', label: st },
               cancelable: ['confirmed'].includes(st), wristband: ['confirmed'].includes(st), qr: BookingState.canIssue(r),
@@ -2322,7 +2322,7 @@ ${Footer.render()}`;
               </div>
               <div class="flex justify-between items-center pt-1">
                 <span class="text-gray-500 font-medium">결제금액</span>
-                <span class="font-black text-xl text-blue-700">₩${(found.totalAmount||0).toLocaleString()}</span>
+                <span class="font-black text-xl text-blue-700">${(String(found.name||'').startsWith('[테스트]') && !found.totalAmount && (found.originalPrice||0) > 0) ? '₩' + Math.max(0, found.originalPrice - (found.groupDiscountAmount||0) - (found.specialDiscountAmount||0)).toLocaleString() + ' <small style="font-weight:400;font-size:12px;color:#6b7280">(테스트 · 미청구)</small>' : '₩' + (found.totalAmount||0).toLocaleString()}</span>
               </div>
             </div>
 
