@@ -908,7 +908,7 @@ const AdminModule = (() => {
             <td class="px-3 py-2 text-xs font-mono text-blue-600 cursor-pointer hover:underline" onclick="AdminModule.viewReservation('${r.id}')">${r.reservationNo||r.id?.slice(0,8)}</td>
             <td class="px-3 py-2 text-sm">${nameDisplay}</td>
             <td class="px-3 py-2 text-sm text-center">${r.pax||0}명</td>
-            <td class="px-3 py-2 text-sm text-right">₩${(r.totalPrice||0).toLocaleString()}</td>
+            <td class="px-3 py-2 text-sm text-right">${(r.isTest || /^\[테스트\]/.test(String(r.name||''))) && !(r.totalPrice||0) && (r.originalPrice||0) > 0 ? '₩' + Number(r.originalPrice).toLocaleString() + '<div style="font-size:10px;color:#6b7280">테스트·미청구</div>' : '₩' + (r.totalPrice||0).toLocaleString()}</td>
             <td class="px-3 py-2 text-center">
               <span class="px-2 py-0.5 rounded-full text-xs font-medium ${statusClsMap[r.status]||'bg-gray-100 text-gray-600'}">
                 ${statusLabelMap[r.status]||r.status}
@@ -3508,7 +3508,7 @@ const AdminModule = (() => {
         <td class="px-3 py-2 text-sm text-center">${r.schedule}</td>
         <td class="px-3 py-2 text-sm text-center">${r.totalPassengers}명</td>
         <td class="px-3 py-2 text-right text-sm font-medium whitespace-nowrap">
-          ₩${r.totalAmount.toLocaleString()}
+          ${(String(r.name||'').startsWith('[테스트]') && !r.totalAmount && (r.originalPrice||0) > 0) ? '₩' + Number(r.originalPrice).toLocaleString() + '<div style="font-size:10px;color:#6b7280;font-weight:400">테스트·미청구</div>' : '₩' + r.totalAmount.toLocaleString()}
           ${r.groupDiscountRate > 0 ? `<div class="text-xs text-green-600 font-normal">단체${r.groupDiscountRate}%↓</div>` : ''}
           ${r.specialDiscountType ? `<div class="text-xs text-blue-600 font-normal">${{'military':'🪖군인','police':'👮경찰','fire':'🚒소방','local':'🏠지역민','senior':'👴노인','disabled':'♿장애','veteran':'🎖️국가유공자','multi_child':'👨‍👩‍👧‍👦다자녀'}[r.specialDiscountType]||r.specialDiscountType}${r.specialDiscountRate||10}%↓ <span class="text-orange-500">⚠️</span></div>` : ''}
         </td>
