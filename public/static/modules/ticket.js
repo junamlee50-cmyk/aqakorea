@@ -178,7 +178,7 @@ ${BookingState.testBanner()}
 
     <!-- 고객센터 -->
     <div class="text-center mt-4 text-white/60 text-xs">
-      문의: aquamobility.co.kr | 예약번호: ${r.reservationNo}
+      ${(r.contactName && r.contactPhone) ? `예약문의: ${r.contactName} ☎ ${r.contactPhone}<br>` : ''}문의: aquamobility.co.kr | 예약번호: ${r.reservationNo}
     </div>
   </div>
 </div>

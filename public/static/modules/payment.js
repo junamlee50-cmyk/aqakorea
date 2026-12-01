@@ -82,7 +82,7 @@ ${BookingState.testBanner()}
           <tr class="border-b border-gray-100"><td class="py-2.5 text-gray-500">탑승인원</td><td class="py-2.5">${cart.paxList?.join(', ') || cart.pax+'명'}</td></tr>
           <tr class="border-b border-gray-100"><td class="py-2.5 text-gray-500">탑승장</td><td class="py-2.5 text-xs">${region.boardingPlace}</td></tr>
           <tr class="border-b border-gray-100"><td class="py-2.5 text-gray-500">예약자</td><td class="py-2.5">${cart.name} / ${Utils.maskPhone(cart.phone)}</td></tr>
-          <tr><td class="py-2.5 text-gray-500">고객센터</td><td class="py-2.5 text-cyan-600 font-bold">${region.customerService}</td></tr>
+          <tr><td class="py-2.5 text-gray-500">예약문의</td><td class="py-2.5 text-cyan-600 font-bold">${(region.contactName && region.contactPhone) ? region.contactName + ' ' + region.contactPhone : '-'}</td></tr>
         </table>
       </div>
 
@@ -153,7 +153,7 @@ ${BookingState.testBanner()}
         </div>
         <div class="mt-4 pt-4 border-t border-white/10 text-xs text-white/40 leading-relaxed">
           결제 클릭 시 위의 예약 정보 및 환불규정에 동의하는 것으로 간주합니다.<br>
-          환불 문의: ${region.customerService}
+          ${(region.contactName && region.contactPhone) ? '예약·환불 문의: ' + region.contactName + ' ' + region.contactPhone : ''}
         </div>
       </div>
     </div>

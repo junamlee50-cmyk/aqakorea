@@ -2009,7 +2009,7 @@ ${Footer.render()}`;
           ${isCancelled ? `
           <div class="bg-red-50 rounded-xl p-3 text-xs text-red-700 text-center mb-3">
             <i class="fas fa-info-circle mr-1"></i>
-            ${found.status==='cancelled'?'취소된 예약입니다. 환불 문의: ☎ '+found.customerService:
+            ${found.status==='cancelled'?'취소된 예약입니다.' + ((found.contactName && found.contactPhone) ? ' 예약문의: ' + found.contactName + ' ☎ ' + found.contactPhone : ''):
               found.status==='refunded'?'환불 처리가 완료된 예약입니다.':
               '노쇼 처리된 예약입니다. 고객센터 문의 요망.'}
           </div>` : cancelWarning ? `<div class="mb-3">${cancelWarning}</div>` : ''}
@@ -2194,7 +2194,8 @@ ${Footer.render()}`;
                 regionName: r.regionName || r.regionId || '-',
                 boardingPlace: r.boardingPlace || '-',
                 parkingInfo: r.parkingInfo || '-',
-                customerService: r.customerService || '1588-0000',
+                customerService: r.customerService || '',
+                contactName: r.contactName || '', contactPhone: r.contactPhone || '',
                 date: r.date || '-',
                 schedule: r.scheduleTime || r.scheduleId || '-',
                 pax: r.pax || 1,

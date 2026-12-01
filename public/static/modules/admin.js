@@ -815,7 +815,7 @@ const AdminModule = (() => {
       id: regionId,
       name: regionId === 'buyeo' ? '부여' : regionId === 'tongyeong' ? '통영' : regionId === 'hapcheon' ? '합천' : regionId,
       location: `${regionId} 지역`,
-      customerService: '1588-0000',
+      customerService: '',
     };
 
     // 통계 데이터
@@ -6188,6 +6188,9 @@ const AdminModule = (() => {
         <div><label class="text-xs text-gray-600">상태</label><select id="edit-reg-status" class="w-full border rounded-lg px-3 py-2 text-sm mt-1"><option value="open" ${r.status==='open'?'selected':''}>운영중</option><option value="preparing" ${r.status==='preparing'?'selected':''}>준비중</option><option value="closed" ${r.status==='closed'?'selected':''}>운영중단</option></select></div>
         <div><label class="text-xs text-gray-600">위치</label><input id="edit-reg-location" value="${r.location||''}" class="w-full border rounded-lg px-3 py-2 text-sm mt-1"></div>
         <div><label class="text-xs text-gray-600">고객센터</label><input id="edit-reg-phone" value="${r.customerService||''}" class="w-full border rounded-lg px-3 py-2 text-sm mt-1"></div>
+        <div class="border-t pt-3"><div class="text-xs font-bold text-blue-700 mb-1">예약 문의처 (문자·알림톡·예약 화면에 표시)</div><div class="text-xs text-gray-500 mb-2">비어 있으면 이 지역의 문자·알림톡 발송이 보류됩니다. 다른 지역 번호로 대체되지 않습니다.</div>
+          <label class="text-xs text-gray-600">문의처 이름 (예: 부여관광)</label><input id="edit-reg-cname" value="${r.contactName||''}" maxlength="40" class="w-full border rounded-lg px-3 py-2 text-sm mt-1 mb-2">
+          <label class="text-xs text-gray-600">문의 전화번호 (예: 041-408-8777)</label><input id="edit-reg-cphone" value="${r.contactPhone||''}" maxlength="20" class="w-full border rounded-lg px-3 py-2 text-sm mt-1"></div>
         <div><label class="text-xs text-gray-600">탑승 장소</label><input id="edit-reg-boarding" value="${r.boardingPlace||''}" class="w-full border rounded-lg px-3 py-2 text-sm mt-1"></div>
       </div>
       <div class="modal-footer">
@@ -6202,6 +6205,8 @@ const AdminModule = (() => {
       location: document.getElementById('edit-reg-location')?.value,
       customerService: document.getElementById('edit-reg-phone')?.value,
       boardingPlace: document.getElementById('edit-reg-boarding')?.value,
+      contactName: document.getElementById('edit-reg-cname')?.value || '',
+      contactPhone: document.getElementById('edit-reg-cphone')?.value || '',
     };
     Utils.loading(true);
     const res = await API.put(`/api/regions/${regionId}`, data);
