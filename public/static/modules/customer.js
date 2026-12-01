@@ -1378,7 +1378,7 @@ ${Footer.render()}
             </div>
             <div>
               <label class="block text-xs text-gray-500 mb-0.5">생년월일 <span class="text-red-400">*</span></label>
-              <input type="date" class="pax-birth w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-cyan-400 outline-none bg-white"
+              <input type="date" min="1900-01-01" max="${new Date().toISOString().slice(0,10)}" class="pax-birth w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-cyan-400 outline-none bg-white"
                 value="${sv.birth||''}">
             </div>
             <div>
@@ -1696,6 +1696,13 @@ ${Footer.render()}
     if (passengerWarning) {
       Utils.toast('탑승자 이름을 모두 입력해주세요', 'warning'); return;
     }
+    {
+      const _todayStr = new Date().toISOString().slice(0, 10);
+      const _badIdx = passengers.findIndex(p => !/^\d{4}-\d{2}-\d{2}$/.test(p.birth || '') || p.birth < '1900-01-01' || p.birth > _todayStr);
+      if (_badIdx >= 0) {
+        Utils.toast(`${_badIdx + 1}번 탑승자의 생년월일을 연도 4자리로 정확히 입력해주세요 (예: 1978-04-05)`, 'warning'); return;
+      }
+    }
     // ── 특이사항 수집 ──
     const spMap = {
       'sp-pregnant': '임산부 포함',
@@ -1722,6 +1729,7 @@ ${Footer.render()}
     Store.set('cart', {
       regionId, date: s.date, scheduleId: s.scheduleId,
       paxList, pax,
+      paxDetail: Object.entries(fares).filter(([, f]) => f.count > 0).map(([fid, f]) => ({ fareId: fid, type: f.type, count: f.count })),
       total: finalTotal, totalAmount: finalTotal,
       originalPrice: total,
       groupDiscountRate:    gd?.discountRate    || 0,

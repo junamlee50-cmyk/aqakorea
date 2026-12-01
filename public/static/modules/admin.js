@@ -3508,7 +3508,7 @@ const AdminModule = (() => {
         <td class="px-3 py-2 text-sm text-center">${r.schedule}</td>
         <td class="px-3 py-2 text-sm text-center">${r.totalPassengers}명</td>
         <td class="px-3 py-2 text-right text-sm font-medium whitespace-nowrap">
-          ${(String(r.name||'').startsWith('[테스트]') && !r.totalAmount && (r.originalPrice||0) > 0) ? '₩' + Number(r.originalPrice).toLocaleString() + '<div style="font-size:10px;color:#6b7280;font-weight:400">테스트·미청구</div>' : '₩' + r.totalAmount.toLocaleString()}
+          ${(String(r.name||'').startsWith('[테스트]') && !r.totalAmount && (r.originalPrice||0) > 0) ? '₩' + Math.max(0, Number(r.originalPrice) - Number(r.groupDiscountAmount||0) - Number(r.specialDiscountAmount||0)).toLocaleString() + '<div style="font-size:10px;color:#6b7280;font-weight:400">테스트·미청구</div>' : '₩' + r.totalAmount.toLocaleString()}
           ${r.groupDiscountRate > 0 ? `<div class="text-xs text-green-600 font-normal">단체${r.groupDiscountRate}%↓</div>` : ''}
           ${r.specialDiscountType ? `<div class="text-xs text-blue-600 font-normal">${{'military':'🪖군인','police':'👮경찰','fire':'🚒소방','local':'🏠지역민','senior':'👴노인','disabled':'♿장애','veteran':'🎖️국가유공자','multi_child':'👨‍👩‍👧‍👦다자녀'}[r.specialDiscountType]||r.specialDiscountType}${r.specialDiscountRate||10}%↓ <span class="text-orange-500">⚠️</span></div>` : ''}
         </td>

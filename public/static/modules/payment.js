@@ -149,7 +149,7 @@ ${BookingState.testBanner()}
           <i class="fas fa-lock mr-2"></i>${Utils.money(cart.total)} 결제하기
         </button>
         <div class="text-center text-xs text-white/40">
-          <i class="fas fa-shield-alt mr-1"></i> SSL 보안 결제 | ${region.pgMerchant?.merchantId}
+          <i class="fas fa-shield-alt mr-1"></i> SSL 보안 결제${region.pgMerchant?.merchantId ? ' | ' + region.pgMerchant.merchantId : ''}
         </div>
         <div class="mt-4 pt-4 border-t border-white/10 text-xs text-white/40 leading-relaxed">
           결제 클릭 시 위의 예약 정보 및 환불규정에 동의하는 것으로 간주합니다.<br>

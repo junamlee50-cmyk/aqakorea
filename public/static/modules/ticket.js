@@ -116,7 +116,7 @@ ${BookingState.testBanner()}
           <span class="font-bold text-ocean-600">${(() => {
             const isTestRes = /^\[테스트\]/.test(String(r.name || ''));
             if (isTestRes && Number(r.totalPrice || 0) === 0 && Number(r.originalPrice || 0) > 0) {
-              return '₩' + Number(r.originalPrice).toLocaleString() + ' <small style="font-weight:400;color:#6b7280">(테스트 · 미청구)</small>';
+              return '₩' + Math.max(0, Number(r.originalPrice) - Number(r.groupDiscountAmount || 0) - Number(r.specialDiscountAmount || 0)).toLocaleString() + ' <small style="font-weight:400;color:#6b7280">(테스트 · 미청구)</small>';
             }
             return '₩' + Number(r.totalPrice || 0).toLocaleString();
           })()}</span>
