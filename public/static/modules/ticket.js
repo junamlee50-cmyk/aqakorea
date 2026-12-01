@@ -113,7 +113,13 @@ ${BookingState.testBanner()}
         </div>
         <div class="flex justify-between items-center py-2">
           <span class="text-gray-500 text-sm">결제금액</span>
-          <span class="font-bold text-ocean-600">₩${Number(r.totalPrice || 0).toLocaleString()}</span>
+          <span class="font-bold text-ocean-600">${(() => {
+            const isTestRes = /^\[테스트\]/.test(String(r.name || ''));
+            if (isTestRes && Number(r.totalPrice || 0) === 0 && Number(r.originalPrice || 0) > 0) {
+              return '₩' + Number(r.originalPrice).toLocaleString() + ' <small style="font-weight:400;color:#6b7280">(테스트 · 미청구)</small>';
+            }
+            return '₩' + Number(r.totalPrice || 0).toLocaleString();
+          })()}</span>
         </div>
       </div>
 
