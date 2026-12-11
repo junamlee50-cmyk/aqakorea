@@ -192,6 +192,12 @@ const AdminModule = (() => {
           <div class="border-t border-gray-700 p-2 flex-shrink-0">
             ${_impState() ? `<button onclick="AdminModule.endImpersonation()" class="w-full flex items-center ${collapsed ? 'justify-center px-2' : 'gap-3 px-3'} py-2.5 rounded-lg text-amber-300 hover:bg-gray-700" title="최고관리자로 돌아가기"><i class="fas fa-undo flex-shrink-0"></i>${collapsed ? '' : '<span class="text-sm whitespace-nowrap">최고관리자로 돌아가기</span>'}</button>` : ((_adminState.user || Store.get('adminUser') || {}).role === 'super' ? `<button onclick="AdminModule.openImpersonation()" class="w-full flex items-center ${collapsed ? 'justify-center px-2' : 'gap-3 px-3'} py-2.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-700" title="역할별 시험"><i class="fas fa-user-secret flex-shrink-0"></i>${collapsed ? '' : '<span class="text-sm whitespace-nowrap">역할별 시험</span>'}</button>` : '')}
             ${_impBannerHtml()}
+            <button onclick="AdminModule.openMfaSettings()"
+              class="w-full flex items-center ${collapsed ? 'justify-center px-2' : 'gap-3 px-3'} py-2.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-700 transition-all"
+              title="2단계 인증">
+              <i class="fas fa-shield-alt flex-shrink-0 ${collapsed ? 'text-lg' : 'w-5 text-center text-sm'}"></i>
+              ${collapsed ? '' : `<span class="text-sm whitespace-nowrap">2단계 인증</span>`}
+            </button>
             <button onclick="AdminModule.changeMyPassword()"
               class="w-full flex items-center ${collapsed ? 'justify-center px-2' : 'gap-3 px-3'} py-2.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-700 transition-colors"
               title="내 비밀번호 변경">
@@ -375,7 +381,12 @@ const AdminModule = (() => {
         return;
       }
 
-      const u = res.data;
+      let u = res.data;
+      if (res.mfaRequired) {
+        const r2 = await _askMfaCode(res.pendingToken);
+        if (!r2) return;
+        res.token = r2.token; u = r2.data;
+      }
       // 로그인 성공
       sessionStorage.setItem('amk_fail_count', '0');
       _adminState.loggedIn = true;
@@ -6759,6 +6770,7 @@ const AdminModule = (() => {
         <td class="px-4 py-3 text-sm text-center text-gray-500">${a.lastLogin||'-'}</td>
         <td class="px-4 py-3 text-center">
           <button onclick="AdminModule.resetPassword(${i})" class="text-orange-500 hover:underline text-xs mr-2">비밀번호 설정</button>
+          <button onclick="AdminModule.resetMfa(${i})" class="text-gray-500 hover:underline text-xs mr-2">2단계 인증 초기화</button>
           <button onclick="AdminModule.deleteAdmin(${i})" class="text-red-500 hover:underline text-xs">삭제</button>
         </td>
       </tr>
@@ -6836,6 +6848,101 @@ const AdminModule = (() => {
     };
   };
 
+  // ── 2단계 인증(인증 앱) ──
+  // 로그인 직후 2차 코드 입력. 성공 시 {token,data}, 취소/실패 시 null.
+  const _askMfaCode = (pendingToken) => new Promise((resolve) => {
+    Utils.modal(`
+      <div class="modal-header"><h3 class="font-bold text-lg">2단계 인증</h3></div>
+      <form id="mfa-form" class="modal-body space-y-3 pt-2" autocomplete="off" onsubmit="return false">
+        <p class="text-sm text-gray-600">인증 앱(구글 OTP 등)에 표시된 <b>6자리 숫자</b>를 입력하세요.<br>휴대폰이 없다면 저장해 둔 <b>복구 코드</b>(예: a1b2c-3d4e5)를 입력할 수 있습니다.</p>
+        <input id="mfa-code" type="text" inputmode="text" autocomplete="one-time-code" maxlength="12" class="w-full border rounded-lg px-3 py-2 text-lg tracking-widest text-center" placeholder="000000">
+        <p id="mfa-err" class="text-xs text-red-600 hidden"></p>
+        <div class="flex gap-2 pt-1">
+          <button type="button" id="mfa-cancel" class="flex-1 border rounded-lg py-2 text-sm text-gray-600">취소</button>
+          <button type="button" id="mfa-ok" class="flex-1 bg-blue-600 text-white rounded-lg py-2 text-sm font-bold">확인</button>
+        </div>
+      </form>`);
+    const $ = id => document.getElementById(id);
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; try { Utils.closeModal(); } catch (e) {} resolve(v); };
+    setTimeout(() => $('mfa-code') && $('mfa-code').focus(), 50);
+    $('mfa-cancel').onclick = () => finish(null);
+    const submit = async () => {
+      const code = $('mfa-code').value.trim();
+      if (!code) return;
+      const b = $('mfa-ok'); b.disabled = true;
+      try {
+        const r = await API.post('/api/admin/login/mfa', { pendingToken, code });
+        if (r && r.success && r.token) return finish({ token: r.token, data: r.data });
+        const e = $('mfa-err'); e.textContent = (r && r.error) || '인증하지 못했습니다.'; e.classList.remove('hidden');
+        if (r && /다시 로그인/.test(r.error || '')) setTimeout(() => finish(null), 1500);
+      } finally { b.disabled = false; }
+    };
+    $('mfa-ok').onclick = submit;
+    $('mfa-code').onkeydown = (ev) => { if (ev.key === 'Enter') submit(); };
+  });
+
+  const openMfaSettings = async () => {
+    const st = await API.get('/api/admin/mfa/status');
+    if (!st || !st.success) { Utils.toast('상태를 불러오지 못했습니다.', 'error'); return; }
+    const on = st.data.enabled;
+    Utils.modal(`
+      <div class="modal-header"><h3 class="font-bold text-lg">2단계 인증 (내 계정)</h3></div>
+      <div class="modal-body space-y-3 pt-2 text-sm">
+        <p>현재 상태: <b class="${on ? 'text-green-600' : 'text-gray-500'}">${on ? '켜짐' : '꺼짐'}</b>${on ? ` · 남은 복구 코드 ${st.data.recoveryLeft}개` : ''}</p>
+        <p class="text-gray-600">${on ? '로그인할 때 비밀번호 다음에 인증 앱의 6자리 숫자를 한 번 더 입력합니다.' : '켜면 비밀번호가 유출돼도 다른 사람이 로그인할 수 없습니다. 휴대폰에 인증 앱(구글 OTP, MS Authenticator 등)이 필요합니다.'}</p>
+        <div><label class="text-xs text-gray-500 block mb-1">현재 비밀번호</label><input id="mfa-pw" type="password" autocomplete="current-password" class="w-full border rounded-lg px-3 py-2"></div>
+        ${on ? '<div><label class="text-xs text-gray-500 block mb-1">인증 앱 6자리 (해제할 때)</label><input id="mfa-off-code" type="text" inputmode="numeric" maxlength="6" class="w-full border rounded-lg px-3 py-2"></div>' : ''}
+        <div id="mfa-area"></div>
+        <p id="mfa-msg" class="text-xs text-red-600 hidden"></p>
+        <div class="flex gap-2 pt-1">
+          <button type="button" onclick="Utils.closeModal()" class="flex-1 border rounded-lg py-2 text-gray-600">닫기</button>
+          <button type="button" id="mfa-main" class="flex-1 ${on ? 'bg-red-600' : 'bg-blue-600'} text-white rounded-lg py-2 font-bold">${on ? '2단계 인증 끄기' : '설정 시작'}</button>
+        </div>
+      </div>`);
+    const $ = id => document.getElementById(id);
+    const msg = m => { const e = $('mfa-msg'); e.textContent = m; e.classList.remove('hidden'); };
+    $('mfa-main').onclick = async () => {
+      const pw = $('mfa-pw').value; if (!pw) return msg('현재 비밀번호를 입력하세요.');
+      $('mfa-main').disabled = true;
+      try {
+        if (on) {
+          const r = await API.post('/api/admin/mfa/disable', { currentPassword: pw, code: ($('mfa-off-code').value || '').trim() });
+          if (!r || !r.success) return msg((r && r.error) || '해제하지 못했습니다.');
+          Utils.closeModal(); Utils.toast('2단계 인증을 껐습니다.', 'success'); return;
+        }
+        const r = await API.post('/api/admin/mfa/setup', { currentPassword: pw });
+        if (!r || !r.success) return msg((r && r.error) || '시작하지 못했습니다.');
+        const { secret, otpauthUrl } = r.data;
+        $('mfa-area').innerHTML = `
+          <div class="border rounded-lg p-3 bg-gray-50 space-y-2">
+            <p class="font-bold">1) 인증 앱에서 아래 QR을 스캔하세요</p>
+            <div id="mfa-qr" class="flex justify-center"></div>
+            <p class="text-xs text-gray-500 break-all">QR이 안 되면 앱에서 "직접 입력"을 선택하고 이 키를 입력: <b>${secret}</b></p>
+            <p class="font-bold pt-1">2) 앱에 표시된 6자리를 입력하세요</p>
+            <input id="mfa-first" type="text" inputmode="numeric" maxlength="6" class="w-full border rounded-lg px-3 py-2 text-center tracking-widest" placeholder="000000">
+            <button type="button" id="mfa-confirm" class="w-full bg-green-600 text-white rounded-lg py-2 font-bold">확인하고 켜기</button>
+          </div>`;
+        $('mfa-main').style.display = 'none'; $('mfa-pw').disabled = true;
+        try { new QRCode($('mfa-qr'), { text: otpauthUrl, width: 180, height: 180 }); } catch (e) {}
+        $('mfa-confirm').onclick = async () => {
+          const rr = await API.post('/api/admin/mfa/enable', { code: ($('mfa-first').value || '').trim() });
+          if (!rr || !rr.success) return msg((rr && rr.error) || '켜지 못했습니다.');
+          const codes = rr.data.recoveryCodes;
+          $('mfa-area').innerHTML = `
+            <div class="border-2 border-amber-400 rounded-lg p-3 bg-amber-50 space-y-2">
+              <p class="font-bold text-amber-800">⚠ 복구 코드를 지금 저장하세요 (다시 볼 수 없습니다)</p>
+              <p class="text-xs text-amber-700">휴대폰을 잃어버렸을 때 한 번씩 사용할 수 있습니다. 안전한 곳에 적어 두세요.</p>
+              <pre id="mfa-codes" class="bg-white rounded p-2 text-center font-mono text-base leading-7">${codes.join('\n')}</pre>
+              <button type="button" id="mfa-copy" class="w-full border rounded-lg py-2 text-sm">복사하기</button>
+            </div>`;
+          $('mfa-msg').classList.add('hidden');
+          $('mfa-copy').onclick = () => { try { navigator.clipboard.writeText(codes.join('\n')); Utils.toast('복사했습니다.', 'success'); } catch (e) {} };
+        };
+      } finally { if ($('mfa-main')) $('mfa-main').disabled = false; }
+    };
+  };
+
   const changeMyPassword = () => _pwForm('내 비밀번호 변경', '변경하면 모든 기기에서 로그아웃되며 새 비밀번호로 다시 로그인해야 합니다.', true, async (cur, nw, fail) => {
     const res = await API.post('/api/admin/password/self', { currentPassword: cur, newPassword: nw });
     if (!res || !res.success) return fail((res && res.error) || '서버에 저장하지 못했습니다. 비밀번호는 변경되지 않았습니다.');
@@ -6853,6 +6960,15 @@ const AdminModule = (() => {
       if (!res || !res.success) return fail((res && res.error) || '서버에 저장하지 못했습니다. 비밀번호는 변경되지 않았습니다.');
       Utils.closeModal();
       Utils.toast(`${t.id} 계정의 비밀번호를 변경했습니다.`, 'success');
+    });
+  };
+  const resetMfa = (idx) => {
+    const t = (_adminState.adminList || [])[idx];
+    if (!t || !t.dbId) { Utils.toast('대상 계정을 확인할 수 없습니다.', 'error'); return; }
+    Utils.confirm(`${t.name || t.id} 계정의 2단계 인증을 초기화하시겠습니까?\n(휴대폰 분실 시 사용. 해당 계정은 로그아웃되며 다음 로그인 때 비밀번호만으로 들어와 다시 설정해야 합니다.)`, async () => {
+      const r = await API.post('/api/admin/mfa/reset', { userId: t.dbId });
+      if (!r || !r.success) return Utils.toast((r && r.error) || '초기화하지 못했습니다.', 'error');
+      Utils.toast(`${t.id} 계정의 2단계 인증을 초기화했습니다.`, 'success');
     });
   };
   const deleteAdmin = (idx) => Utils.confirm('관리자를 삭제하시겠습니까?', () => Utils.toast('삭제되었습니다.', 'success'));
@@ -8694,7 +8810,7 @@ const backupPage = async () => {
     showAddRegionModal, editRegion, suspendRegion, activateRegion, deleteRegion, saveNewRegion, _autoGenRegionCode, _saveEditRegion,
     closeDay, viewSettlement, exportSettlement, exportSettlementCSV, filterSettlement,
     sendDailyReport, sendMonthlyReport, saveAutoReport, printSettlement,
-    addAdmin, resetPassword, changeMyPassword, deleteAdmin, openImpersonation, endImpersonation, devLogin,
+    addAdmin, resetPassword, changeMyPassword, openMfaSettings, resetMfa, deleteAdmin, openImpersonation, endImpersonation, devLogin,
     saveSmsTemplates, resetSettings,
     switchRegionDashboard,
     setTourismFilter, addTourism, editTourism, saveTourism, toggleTourismVisible, deleteTourism,
