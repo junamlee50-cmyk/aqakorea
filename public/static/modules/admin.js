@@ -6918,13 +6918,13 @@ const AdminModule = (() => {
           <div class="border rounded-lg p-3 bg-gray-50 space-y-2">
             <p class="font-bold">1) 인증 앱에서 아래 QR을 스캔하세요</p>
             <div id="mfa-qr" class="flex justify-center"></div>
-            <p class="text-xs text-gray-500 break-all">QR이 안 되면 앱에서 "직접 입력"을 선택하고 이 키를 입력: <b>${secret}</b></p>
+            <p class="text-xs text-gray-600">QR이 안 되면 앱에서 <b>"설정 키 입력(직접 입력)"</b>을 고르고 계정 이름은 아무거나, 키는 아래를 입력하세요. (시간 기준)</p><p class="text-sm font-mono break-all bg-white border rounded p-2 select-all">${secret.replace(/(.{4})/g,'$1 ').trim()}</p>
             <p class="font-bold pt-1">2) 앱에 표시된 6자리를 입력하세요</p>
             <input id="mfa-first" type="text" inputmode="numeric" maxlength="6" class="w-full border rounded-lg px-3 py-2 text-center tracking-widest" placeholder="000000">
             <button type="button" id="mfa-confirm" class="w-full bg-green-600 text-white rounded-lg py-2 font-bold">확인하고 켜기</button>
           </div>`;
         $('mfa-main').style.display = 'none'; $('mfa-pw').disabled = true;
-        try { new QRCode($('mfa-qr'), { text: otpauthUrl, width: 180, height: 180 }); } catch (e) {}
+        try { new QRCode($('mfa-qr'), { text: otpauthUrl, width: 240, height: 240, colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.L }); } catch (e) {}
         $('mfa-confirm').onclick = async () => {
           const rr = await API.post('/api/admin/mfa/enable', { code: ($('mfa-first').value || '').trim() });
           if (!rr || !rr.success) return msg((rr && rr.error) || '켜지 못했습니다.');
