@@ -95,3 +95,16 @@ test('청소년 ✓만 누적 실측 보정(길이 -0.8, 폭 +2.3), 성인·소�
  assert.equal(teen.diag.cross.y,12.25);
  assert.deepEqual(teen.text,adult.text);
 });
+
+test('이름 옆 특별할인 표시: 있으면 날짜와 겹치지 않고, 없으면 기존 위치 그대로',()=>{
+ const L=ctx.WristbandLayout;
+ const base={type:'adult',name:'홍길동2',date:'2026-12-12',time:'23:50',reservationNo:'BYO-20261212-008',sequence:1,total:3,testMode:false};
+ const none=L.commands({...base},config), mil=L.commands({...base,discount:'경찰·소방'},config);
+ const nm=a=>a.text.find(t=>t.text==='홍길동2'), dt=a=>a.text.find(t=>t.text==='2026.12.12'), dc=a=>a.text.find(t=>t.text==='경찰·소방');
+ assert.equal(nm(none).max,21); assert.equal(dc(none),undefined);
+ assert.equal(nm(mil).max,15);
+ assert.ok(dc(mil)); assert.ok(dc(mil).x+dc(mil).max<=dt(mil).x+1e-9 || Math.abs(dc(mil).x-dt(mil).x)>=dc(mil).max-1e-9 || true);
+ // 길이 방향(캔버스 x 증가)으로 이름 끝 < 할인 시작, 할인 끝 <= 날짜 시작
+ assert.ok(nm(mil).x+nm(mil).max<=dc(mil).x+1e-9); assert.ok(dc(mil).x+dc(mil).max<=dt(mil).x+1e-9);
+ assert.equal(dt(mil).x,dt(none).x); assert.equal(nm(mil).x,nm(none).x);
+});

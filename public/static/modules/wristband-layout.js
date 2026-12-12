@@ -29,7 +29,10 @@
     if(p.testMode) text.push({text:'시험용 · 탑승 불가',x:x0,y:3,size:1.9,max:w});
     text.push({text:p.time,x:x0,y:9.4,size:5.4,max:15,bold:true});
     text.push({text:'출발',x:x0+16,y:9.4,size:3.2,max:11,bold:true});
-    text.push({text:p.name||'',x:x0,y:15.2,size:4.3,max:21,bold:true});
+    // 이름 옆 특별할인 표시(군인·경찰·소방 등). 있으면 이름 칸을 줄이고 날짜 앞쪽에 작은 글씨로 붙인다.
+    const disc=String(p.discount||'').trim();
+    text.push({text:p.name||'',x:x0,y:15.2,size:4.3,max:disc?15:21,bold:true});
+    if(disc) text.push({text:disc,x:x0+15.5,y:15.2,size:2.6,max:6.4,bold:true});
     text.push({text:String(p.date).replace(/-/g,'.'),x:x0+22,y:15.2,size:3.1,max:w-22});
     text.push({text:'예약 '+p.reservationNo,x:x0,y:21,size:2.9,max:w-9});
     text.push({text:`#${p.sequence}/${p.total}`,x:x0+w-8,y:21,size:3.2,max:8,bold:true});
