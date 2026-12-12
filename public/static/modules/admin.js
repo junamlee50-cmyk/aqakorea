@@ -7988,7 +7988,6 @@ const backupPage = async () => {
     const content = `
       <div class="p-4">
         <div class="flex items-center gap-2 mb-2">
-          <button class="bg-gray-200 hover:bg-gray-300 text-gray-800 px-3 py-1.5 rounded text-sm" onclick="AdminModule.navigate('reservations')"><i class="fas fa-arrow-left mr-1"></i>예약 관리로 돌아가기</button>
           <button class="bg-gray-200 hover:bg-gray-300 text-gray-800 px-3 py-1.5 rounded text-sm" onclick="AdminModule.navigate('${isSuper ? 'hq-dashboard' : 'region-dashboard'}')"><i class="fas fa-home mr-1"></i>대시보드</button>
         </div>
         <h2 class="text-lg font-bold mb-1">승선명단</h2>
