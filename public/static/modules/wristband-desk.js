@@ -81,6 +81,10 @@
       <p class="wd-help" style="grid-column:1/-1"><strong>용지 규격: 폭 30mm × 길이 250mm</strong> (고정, 양끝 각 25mm 무인쇄). 아래 보정값은 용지 크기가 아니라 <strong>인쇄 위치를 조금 옮기는 값</strong>입니다. 처음에는 모두 0으로 두세요.</p>
       <label>길이 방향 위치 보정 (mm, 기본 0, 허용 -5~+5)<input id="wd-x" type="number" min="-5" max="5" step="0.1"><small id="wd-x-err" class="wd-alert error" hidden></small></label>
       <label>폭 방향 위치 보정 (mm, 기본 0, 허용 -3~+3)<input id="wd-y" type="number" min="-3" max="3" step="0.1"><small id="wd-y-err" class="wd-alert error" hidden></small></label></div>
+      <h3 class="wd-sub">권종별 체크 위치 보정 (0.1mm 단위, -5~+5)</h3>
+      <p class="wd-help">길이 +는 성인 글자·로고 쪽, − 는 절취선(아래) 쪽입니다. 폭 방향 +/−의 실물 방향은 아직 확인 전이니 소량씩 시험 출력으로 확인하세요. 예약정보 위치는 바뀌지 않습니다.</p>
+      <div class="wd-grid">${[['adult','성인'],['teen','청소년'],['child','소아']].map(([k,n])=>`<label>${n} 길이<input id="wd-ta-${k}-len" type="number" min="-5" max="5" step="0.1"></label><label>${n} 폭<input id="wd-ta-${k}-w" type="number" min="-5" max="5" step="0.1"></label>`).join('')}</div>
+      <button type="button" id="wd-ta-reset" class="wd-btn">체크 위치 기본값 복원</button>
       <p id="wd-transport-note" class="wd-help"></p><div id="wd-setmsg" class="wd-alert" role="status" aria-live="polite" hidden></div>
       <label class="wd-check"><input id="wd-media" type="checkbox">실제 밴드를 넣고 30×250mm·배율 100%·감열 인쇄·뜯어내기 설정을 확인했습니다.</label>
       <p class="wd-help">부여 선인쇄 양식에 맞춘 검정 정보만 출력합니다. 다른 지역이나 다른 디자인의 밴드는 양식을 먼저 맞춰야 합니다.</p>
@@ -103,7 +107,9 @@
     if(prefill)el('wd-scan').value=prefill;
     el('wd-station').value=s.stationId;el('wd-mode').value=demo()?'test':s.testMode?'test':'real';
     el('wd-transport').value=s.config.transport;el('wd-token').value=token();el('wd-dpi').value=s.config.dpi;el('wd-rotation').value=s.config.rotation;
-    el('wd-x').value=s.config.offsetX;el('wd-y').value=s.config.offsetY;el('wd-media').checked=s.config.mediaConfirmed;
+    el('wd-x').value=s.config.offsetX;el('wd-y').value=s.config.offsetY;
+    for(const k of ['adult','teen','child'])for(const a of ['len','w']){const e=el('wd-ta-'+k+'-'+a);if(e)e.value=((s.config.tickAdj||{})[k]||{})[a]||0;}
+    el('wd-ta-reset').onclick=()=>{for(const k of ['adult','teen','child'])for(const a of ['len','w'])el('wd-ta-'+k+'-'+a).value=0;dirty=true;el('wd-ready').checked=false;setMsg('체크 위치 보정을 0(기본값)으로 되돌렸습니다. "창구 설정 저장"을 눌러야 적용됩니다.');};el('wd-media').checked=s.config.mediaConfirmed;
     const _real=s.printerName!=='SIMULATOR'?s.printerName:(s.realPrinterName||'');if(_real){const option=new Option(_real,_real);el('wd-printer').add(option);el('wd-printer').value=_real;}
     const updateNote=()=>{const n=el('wd-transport-note');if(!n)return;n.textContent=el('wd-transport').value==='simulation'?'현재 "모의 출력"입니다. 실제 프린터로는 인쇄되지 않으며 용지도 쓰지 않습니다. 선택한 프린터는 "Windows 프린터 출력"을 고를 때만 사용됩니다.':'"Windows 프린터 출력"입니다. 선택한 프린터로 실제 인쇄됩니다.';};
     el('wd-printer').onchange=()=>{dirty=true;setMsg('프린터 선택이 바뀌었습니다. "창구 설정 저장"을 눌러야 적용됩니다.');};
@@ -148,7 +154,7 @@
       for(const [id,v,lim,name] of [['wd-x',rx,5,'길이 방향'],['wd-y',ry,3,'폭 방향']]){const e=el(id+'-err');if(!Number.isFinite(v)||Math.abs(v)>lim){e.textContent=name+' 위치 보정은 -'+lim+' ~ +'+lim+'mm 범위입니다. 용지 크기(30×250)를 입력하는 칸이 아닙니다. 기본값은 0입니다.';e.hidden=false;bad=true;}else e.hidden=true;}
       if(bad)throw Error('위치 보정값 범위를 확인해 주세요.');
       if(engine.busy)throw Error('진행 중인 발권이 끝난 후 설정해 주세요.');
-      const cfg={layout:'buyeo-v2-30x250',transport:el('wd-transport').value,dpi:Number(el('wd-dpi').value),rotation:Number(el('wd-rotation').value),offsetX:Number(el('wd-x').value),offsetY:Number(el('wd-y').value),mediaConfirmed:el('wd-media').checked};
+      const cfg={layout:'buyeo-v2-30x250',transport:el('wd-transport').value,dpi:Number(el('wd-dpi').value),rotation:Number(el('wd-rotation').value),offsetX:Number(el('wd-x').value),offsetY:Number(el('wd-y').value),mediaConfirmed:el('wd-media').checked,tickAdj:Object.fromEntries(['adult','teen','child'].map(k=>[k,{len:Math.round((Number(el('wd-ta-'+k+'-len').value)||0)*10)/10,w:Math.round((Number(el('wd-ta-'+k+'-w').value)||0)*10)/10}]))};
       root.WristbandLayout.validate(cfg);const testMode=el('wd-mode').value==='test';
       if(!testMode && cfg.transport!=='bridge')throw Error('실제 예약은 Windows 프린터 출력을 선택해 주세요.');
       if(cfg.transport==='bridge' && (!cfg.mediaConfirmed || el('wd-printer').value==='SIMULATOR'))throw Error('실제 프린터와 용지·뜯어내기 설정 확인이 필요합니다.');

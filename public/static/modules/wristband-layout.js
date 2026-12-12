@@ -5,6 +5,7 @@
   function validate(c){
     if(c.layout!=='buyeo-v2-30x250' || ![203,300].includes(c.dpi) || ![0,180].includes(c.rotation) ||
        !Number.isFinite(c.offsetX) || Math.abs(c.offsetX)>5 || !Number.isFinite(c.offsetY) || Math.abs(c.offsetY)>3) throw Error('인쇄 보정값이 올바르지 않습니다.');
+    if(c.tickAdj){for(const k of ['adult','teen','child'])for(const a of ['len','w']){const v=(c.tickAdj[k]||{})[a];if(v!==undefined && (!Number.isFinite(v)||Math.abs(v)>5)) throw Error('체크 위치 보정값은 -5~+5mm 범위입니다.');}}
   }
   // ── 물리 좌표 기준 ──────────────────────────────────────────────
   // 길이(len): 먼저 배출되는 절취선을 0mm로 잰 실물 길이. 캔버스 x = 250 - len (급지 방향 0° 기준).
@@ -15,7 +16,7 @@
   const INFO={startLen:77,endLen:36};
   // 권종 체크 흰 네모의 실물 중심(길이 mm). 청소년 1장 시험으로 확인 예정.
   const TICK_LEN={adult:149,teen:119,child:93};
-  const TICK_SHIFT={teen:{len:-0.8,w:2.3}};   // 실측 보정(청소년만). len: 길이 mm(−=절취선 쪽), w: 캔버스 폭 mm(+=PNG 왼쪽)
+  const TICK_SHIFT={adult:{len:2.0,w:0},teen:{len:-0.8,w:2.3}};   // adult +2.0: 12/12 실물 사진에서 청소년 쪽으로 약 2mm 치우침 → 성인 글자·로고 쪽(길이 증가)으로 이동   // 실측 보정(청소년만). len: 길이 mm(−=절취선 쪽), w: 캔버스 폭 mm(+=PNG 왼쪽)
   const TICK_Y=12.25;           // 체크 중심의 폭 방향 위치(기존 값 유지)
   // 시험환경 진단 출력 전용: 체크 설계 중심과 같은 길이/폭 위치를 흰 여백에 따로 표시한다.
   const isDiag=p=>p.testMode===true && /^SBX-\d{8}-DG\d*$/.test(String(p.reservationNo||''));
@@ -35,7 +36,8 @@
     // 누적 보정(DG1: 길이-1.3·폭+1.3 → DG3 사진: 성인쪽(길이+0.5)·아래쪽(캔버스 y+1.0)) 현재 합계 len -0.8 / w +2.3.
     // 실측(DG1 사진) 보정: 청소년 ✓만 사진 기준 왼쪽 1.3mm(캔버스 폭 +1.3), 아래쪽 1.3mm(길이 -1.3). 성인·소아는 그대로.
     const sh=TICK_SHIFT[p.type]||{len:0,w:0};
-    const tick={cx:toX(TICK_LEN[p.type]+sh.len),cy:TICK_Y+sh.w};
+    const adj=(c.tickAdj&&c.tickAdj[p.type])||{};   // 관리자 설정의 권종별 추가 보정(0.1mm 단위). 예약정보 위치에는 영향 없음
+    const tick={cx:toX(TICK_LEN[p.type]+sh.len+(adj.len||0)),cy:TICK_Y+sh.w+(adj.w||0)};
     const ref={cx:toX(TICK_LEN[p.type]),cy:TICK_Y};   // 진단 기준선·십자는 설계 중심에 고정(보정 안 함)
     // 기준선: 체크 중심과 같은 길이 위치, 밴드 양쪽 흰 여백(컬러 인쇄면 밖)에 각각 1개. 십자: 체크 중심과 같은 폭 위치.
     const diag=isDiag(p)?{
@@ -74,7 +76,7 @@
     if(c.rotation===180){g.translate(0,out.height);g.rotate(-Math.PI/2);}else{g.translate(out.width,0);g.rotate(Math.PI/2);}
     g.drawImage(wide,0,0);return out;
   }
-  const LAYOUT_VERSION='tick-shift-v3-len-0.8-w+2.3';
+  const LAYOUT_VERSION='tick-shift-v4-adult+2.0-teen-0.8/+2.3-adj';
   function diagInfo(p,c){const pl=commands(p,c);return {layoutVersion:LAYOUT_VERSION,tick:{lenMm:Math.round((250-pl.tick.cx)*100)/100,widthMm:Math.round((pl.tick.cy+pl.offsetY)*100)/100,canvasCx:pl.tick.cx,canvasCy:pl.tick.cy},offsetY:pl.offsetY};}
   const api={validate,commands,render,portrait,labels,toX,INFO,TICK_LEN,isDiag,diagInfo,LAYOUT_VERSION};root.WristbandLayout=api;
   if(typeof module!=='undefined')module.exports=api;
