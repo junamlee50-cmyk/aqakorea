@@ -812,6 +812,9 @@ ${noticeBannerHtml}
             <div class="w-6 h-6 bg-cyan-500 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0">4</div>
             <h3 class="font-semibold text-navy-800 text-sm">약관 동의</h3>
           </div>
+          <div class="mb-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-900">
+            <strong>고객 사정으로 취소할 때</strong><br>${Refund.summary}<br>${Refund.exceptions}<br>${Refund.instructions}
+          </div>
           <div class="pl-8 space-y-2.5">
             ${[
               {id:'agree1',label:'안전수칙 확인 및 구명조끼 착용 의무 동의',req:true},
@@ -828,7 +831,8 @@ ${noticeBannerHtml}
               <button onclick="CustomerPages.checkAll()" class="text-cyan-600 text-sm font-medium hover:underline">
                 <i class="fas fa-check-double mr-1"></i>전체 동의
               </button>
-              <button onclick="Utils.modal(CustomerPages.termsModal())" class="text-gray-400 text-sm hover:text-gray-600 underline">약관 상세보기</button>
+              <button type="button" onclick="CustomerPages.termsModal()" class="text-gray-500 text-sm underline">약관 상세보기</button>
+              <button type="button" onclick="CustomerPages.refundModal()" class="text-blue-700 text-sm underline">환불규정 보기</button>
             </div>
           </div>
         </div>
@@ -1613,9 +1617,9 @@ ${Footer.render()}
     try {
       const r = await API.get('/api/settings/terms');
       const data = r.data;
-      if (data && typeof data === 'object') return data;
+      if (data && typeof data === 'object') return {...data,refundPolicy: Refund.terms};
     } catch(e) {}
-    return Settings.get('terms') || {};
+    return {...(Settings.get('terms') || {}),refundPolicy: Refund.terms};
   },
 
   termsModal: async () => {
@@ -1624,6 +1628,7 @@ ${Footer.render()}
       <div class="modal-header"><h3 class="font-bold">이용약관</h3><button onclick="Utils.closeModal()" class="text-gray-400">&times;</button></div>
       <div class="modal-body space-y-4">
         <div><h4 class="font-bold text-navy-800 mb-2">서비스 이용약관</h4><pre class="text-sm text-gray-600 whitespace-pre-line bg-gray-50 p-3 rounded-xl" style="max-height:60vh;overflow-y:auto">${Utils.escHtml(terms.serviceTerms || '')}</pre></div>
+        <div class="whitespace-pre-line">${Utils.escHtml(Refund.terms)}</div>
         <div><h4 class="font-bold text-navy-800 mb-2">안전 수칙</h4><pre class="text-sm text-gray-600 whitespace-pre-line bg-gray-50 p-3 rounded-xl">${Utils.escHtml(terms.safetyRules || '')}</pre></div>
       </div>`);
   },
@@ -1727,6 +1732,7 @@ ${Footer.render()}
     const specialType = document.querySelector('input[name="special_discount"]:checked')?.value || '';
     const specialId   = (document.getElementById('inp-special-id')?.value?.trim()) || specialType;   // 선택한 특별할인 ID(라디오 값). 기존에는 없는 입력칸을 읽어 항상 빈 값이었음
     Store.set('cart', {
+      refundPolicyVersion: Refund.version,
       regionId, date: s.date, scheduleId: s.scheduleId,
       paxList, pax,
       paxDetail: Object.entries(fares).filter(([, f]) => f.count > 0).map(([fid, f]) => ({ fareId: fid, type: f.type, count: f.count })),
@@ -1891,7 +1897,7 @@ ${Footer.render()}`;
           totalAmount: r.totalPrice || 0, originalPrice: r.originalPrice || 0, groupDiscountAmount: r.groupDiscountAmount || 0, specialDiscountAmount: r.specialDiscountAmount || 0,
           name: r.name || '-', phone: r.phone || '-', status: st,
           statusBadge: statusLabelMap[st] || { cls:'bg-gray-100 text-gray-600', label: st },
-          cancelable: ['confirmed'].includes(st),
+          refundEstimate:r.refundEstimate, cancelable: ['confirmed','payment_done','pending','payment_pending'].includes(st),
           wristband: ['confirmed','checkedin'].includes(st), qr: BookingState.canIssue(r),
         };
       }
@@ -1913,16 +1919,74 @@ ${Footer.render()}`;
     CustomerPages._renderBookingResult(el, found);
   },
 
+  cancelResult: found => {
+    const q=found.refundEstimate;
+    if (!q) return '취소된 예약입니다. 환불 상태는 운영사에 문의해 주세요.';
+    return '예약이 취소되었습니다. '+Utils.escHtml(Refund.describe(q))+(q.manualReview && q.settledAmount==null?' 환불은 운영사 확인 대기 중입니다.':'');
+  },
+
+  cancelActions: found => {
+    const day = new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+    const past = /^\d{4}-\d{2}-\d{2}$/.test(found.date) && found.date<=day;
+    const available = Refund.token(found.id) && !past;
+    return `<div class="rounded-xl border p-3 text-sm space-y-2">
+      <p>${past?'탑승 당일 이후 일반 취소·환불은 불가합니다.':available?'탑승 전날 23:59까지(한국시간) 직접 취소할 수 있습니다.':'예약한 탭에서 취소하거나 운영사에 문의해 주세요. 기존 예약은 예약 당시 규정을 따릅니다.'}</p>
+      ${available?`<button type="button" class="w-full border border-red-300 text-red-600 py-2 rounded-xl" data-no="${Utils.escHtml(found.id)}" onclick="CustomerPages.cancelBooking(this)">환불 조건 확인 후 예약 취소</button>`:''}
+      <button type="button" class="underline" onclick="CustomerPages.refundModal()">환불규정</button>
+      <button type="button" class="underline ml-3" onclick="Router.go('/inquiry')">운휴·청약철회 등 문의</button>
+    </div>`;
+  },
+
+  cancelBooking: async button => {
+    if(button.disabled) return;
+    const reservationNo=button.dataset.no;
+    const token=Refund.token(reservationNo);
+    if(!token) return Utils.toast('예약한 탭에서 다시 시도하거나 운영사에 문의해 주세요.','warning');
+    const send = args => API.post('/api/reservations/self-cancel',{reservationNo,token,...args});
+    button.disabled=true;
+    let preview;
+    try { preview=await send({action:'quote'}); }
+    finally { button.disabled=false; }
+    if(!preview?.success || !preview.data?.revision || !preview.data.refund || preview.data.refund.version!==Refund.version)
+      return Utils.toast(Utils.escHtml(preview?.error || '환불 조건을 조회하지 못했습니다. 다시 조회해 주세요.'),'error');
+    const {revision,refund}=preview.data;
+    const modal=Utils.modal(`
+      <div class="modal-header"><h3 class="font-bold">예약 전체 취소</h3></div>
+      <div class="modal-body space-y-3">
+        <p>예약번호 ${Utils.escHtml(reservationNo)} · 취소 기준일 ${Utils.escHtml(refund.date)} (한국시간)</p>
+        <strong>${Utils.escHtml(Refund.describe(refund))}</strong>
+        <p>${Refund.exceptions}</p><p>취소하면 좌석이 반환됩니다. 취소한 예약은 되돌릴 수 없습니다.</p>
+        <div class="flex gap-2"><button data-back class="btn-outline p-3">예약 유지</button>
+        <button data-confirm class="btn-primary p-3">예약 취소 확정</button></div>
+        <p data-error role="alert" class="text-red-600"></p>
+      </div>`);
+    const confirm=modal.querySelector('[data-confirm]'), back=modal.querySelector('[data-back]');
+    back.onclick=()=>modal.remove();
+    confirm.onclick=async()=>{
+      if(confirm.disabled)return;
+      confirm.disabled=back.disabled=true;
+      const result=await send({action:'confirm',revision,cancelConfirmed:true}).catch(()=>null);
+      if(!result?.success || result.data?.status!=='cancelled'){
+        modal.querySelector('[data-error]').textContent=result?.error || '결과 확인이 필요합니다. 예약을 다시 조회해 주세요.';
+        back.disabled=false;
+        back.textContent='닫기';
+        return;
+      }
+      modal.remove();
+      try {sessionStorage.removeItem('amk.cancel.'+reservationNo);} catch {}
+      if(button.isConnected) {
+        const target=document.getElementById('booking-result');
+        if(target)target.innerHTML='<div class="rounded-xl p-4 bg-blue-50">'+CustomerPages.cancelResult({refundEstimate:result.data.refund})+'</div>';
+      }
+      Utils.toast('예약이 취소되었습니다.','success');
+    };
+  },
+
   // ★ 핫픽스: 예약 결과 렌더링 공통 함수 (checkBooking과 _autoCheckBooking에서 공유)
   _renderBookingResult: (el, found) => {
     const badge = found.statusBadge || { cls:'bg-gray-100 text-gray-600', label: found.status };
     const isCancelled = ['cancelled','refunded','noshow'].includes(found.status);
-    const isCancelable = found.cancelable !== false && !isCancelled;
-    const boardingDate = new Date(found.date + 'T00:00:00');
-    const hoursUntil   = (boardingDate - Date.now()) / 36e5;
-    const cancelWarning = hoursUntil > 0 && hoursUntil < 24
-      ? '<p class="text-xs text-orange-600 mt-1"><i class="fas fa-exclamation-triangle mr-1"></i>탑승 24시간 이내 취소 시 수수료가 발생합니다.</p>'
-      : '';
+    const cancelWarning = found.cancelable ? CustomerPages.cancelActions(found) : '';
     const maskPhone = (p) => {
       const d = (p||'').replace(/[^0-9]/g,'');
       if (d.length < 8) return p;
@@ -2009,7 +2073,7 @@ ${Footer.render()}`;
           ${isCancelled ? `
           <div class="bg-red-50 rounded-xl p-3 text-xs text-red-700 text-center mb-3">
             <i class="fas fa-info-circle mr-1"></i>
-            ${found.status==='cancelled'?'취소된 예약입니다.' + ((found.contactName && found.contactPhone) ? ' 예약문의: ' + found.contactName + ' ☎ ' + found.contactPhone : ''):
+            ${found.status==='cancelled'?CustomerPages.cancelResult(found) + ((found.contactName && found.contactPhone) ? ' 예약문의: ' + found.contactName + ' ☎ ' + found.contactPhone : ''):
               found.status==='refunded'?'환불 처리가 완료된 예약입니다.':
               '노쇼 처리된 예약입니다. 고객센터 문의 요망.'}
           </div>` : cancelWarning ? `<div class="mb-3">${cancelWarning}</div>` : ''}
@@ -2037,14 +2101,7 @@ ${Footer.render()}`;
                 <i class="fas fa-copy"></i>예약번호 복사
               </button>
             </div>
-            ${isCancelable ? `
-            <button onclick="Utils.confirm('예약을 취소하시겠습니까?\\n\\n취소 정책:\\n• 탑승 7일 전: 전액 환불\\n• 탑승 3일 전: 90% 환불\\n• 탑승 1일 전: 50% 환불\\n• 당일: 환불 불가', () => {
-                document.getElementById('booking-result').innerHTML='<div class=\\'bg-green-50 border border-green-200 rounded-2xl p-6 text-center\\'><i class=\\'fas fa-check-circle text-green-400 text-3xl mb-3\\'></i><p class=\\'font-bold text-green-700 mb-1\\'>취소 요청이 접수되었습니다</p><p class=\\'text-sm text-gray-500\\'>환불 처리는 영업일 3~5일 소요됩니다.</p></div>';
-                Utils.toast('취소 요청 접수 완료','success');
-              })"
-              class="w-full border border-red-300 text-red-500 py-2.5 rounded-xl text-sm font-medium hover:bg-red-50 transition-colors flex items-center justify-center gap-2">
-              <i class="fas fa-times-circle"></i>예약 취소 신청
-            </button>` : ''}` : ''}
+            ` : ''}
             <div class="grid grid-cols-2 gap-2 mt-1">
               <button onclick="document.getElementById('booking-result').innerHTML=''"
                 class="border border-gray-200 text-gray-500 py-2.5 rounded-xl text-xs hover:bg-gray-50 transition-colors flex items-center justify-center gap-1">
@@ -2215,7 +2272,7 @@ ${Footer.render()}`;
                 phone: r.phone || '-',
                 status: st,
                 statusBadge: statusLabelMap[st] || { cls:'bg-gray-100 text-gray-600', label: st },
-                cancelable: ['confirmed','payment_done','payment_pending'].includes(st),
+                refundEstimate:r.refundEstimate, cancelable: ['confirmed','payment_done','pending','payment_pending'].includes(st),
                 wristband: ['confirmed','payment_done','checkedin'].includes(st),
                 qr: BookingState.canIssue(r),
               };
@@ -2236,7 +2293,7 @@ ${Footer.render()}`;
               totalAmount: r.totalPrice || 0, originalPrice: r.originalPrice || 0, groupDiscountAmount: r.groupDiscountAmount || 0, specialDiscountAmount: r.specialDiscountAmount || 0, name: r.name || '-',
               phone: r.phone || '-', status: st,
               statusBadge: statusLabelMap[st] || { cls:'bg-gray-100 text-gray-600', label: st },
-              cancelable: ['confirmed'].includes(st), wristband: ['confirmed'].includes(st), qr: BookingState.canIssue(r),
+              refundEstimate:r.refundEstimate, cancelable: ['confirmed','payment_done','pending','payment_pending'].includes(st), wristband: ['confirmed'].includes(st), qr: BookingState.canIssue(r),
               isTest: r.isTest,
             };
           }
@@ -2273,13 +2330,7 @@ ${Footer.render()}`;
       window.__amkTicket = found;
       const badge = found.statusBadge || { cls:'bg-gray-100 text-gray-600', label: found.status };
       const isCancelled = ['cancelled','refunded','noshow'].includes(found.status);
-      const isCancelable = found.cancelable !== false && !isCancelled;
-      // 탑승일 기준 취소 가능 여부 (24시간 전)
-      const boardingDate  = new Date(found.date + 'T00:00:00');
-      const hoursUntil    = (boardingDate - Date.now()) / 36e5;
-      const cancelWarning = hoursUntil > 0 && hoursUntil < 24
-        ? '<p class="text-xs text-orange-600 mt-1"><i class="fas fa-exclamation-triangle mr-1"></i>탑승 24시간 이내 취소 시 수수료가 발생합니다.</p>'
-        : '';
+      const cancelWarning = found.cancelable ? CustomerPages.cancelActions(found) : '';
 
       if (el) el.innerHTML = `
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
@@ -2336,9 +2387,9 @@ ${Footer.render()}`;
             ${isCancelled ? `
             <div class="mt-4 bg-red-50 rounded-xl p-3 text-xs text-red-700 text-center">
               <i class="fas fa-info-circle mr-1"></i>
-              ${found.status === 'cancelled' ? '취소된 예약입니다. 환불 문의: ☎ 1588-0000' :
+              ${found.status === 'cancelled' ? CustomerPages.cancelResult(found) :
                 found.status === 'refunded'  ? '환불 처리가 완료된 예약입니다.' :
-                '노쇼 처리된 예약입니다. 환불 불가 — 고객센터 문의 요망.'}
+                '미탑승 처리된 예약입니다. 일반 환불은 불가하며 예외는 운영사에 문의해 주세요.'}
             </div>` : cancelWarning ? `<div class="mt-3">${cancelWarning}</div>` : ''}
 
             <!-- 액션 버튼 -->
@@ -2354,19 +2405,7 @@ ${Footer.render()}`;
                   <i class="fas fa-share-alt"></i>링크 공유
                 </button>
               </div>
-              ${isCancelable ? `
-              <button onclick="Utils.confirm('예약을 취소하시겠습니까?\\n\\n취소 정책:\\n• 탑승 7일 전: 전액 환불\\n• 탑승 3일 전: 90% 환불\\n• 탑승 1일 전: 50% 환불\\n• 당일: 환불 불가', () => {
-                document.getElementById('booking-result').innerHTML = '<div class=\\'bg-green-50 border border-green-200 rounded-2xl p-6 text-center\\'>'+
-                  '<i class=\\'fas fa-check-circle text-green-400 text-3xl mb-3\\'></i>'+
-                  '<p class=\\'font-bold text-green-700 mb-1\\'>취소 요청이 접수되었습니다</p>'+
-                  '<p class=\\'text-sm text-gray-500\\'>환불 처리는 영업일 3~5일 소요됩니다.</p>'+
-                  '<button onclick=\\'Router.go(\\\\\\'/ \\\\\\')\\'  class=\\'mt-4 btn-ocean px-6 py-2 text-sm\\'>홈으로</button>'+
-                  '</div>';
-                Utils.toast(\\'취소 요청 접수 완료\\', \\'success\\');
-              })"
-                class="w-full border border-red-300 text-red-500 py-2.5 rounded-xl text-sm font-medium hover:bg-red-50 transition-colors flex items-center justify-center gap-2">
-                <i class="fas fa-times-circle"></i>예약 취소 신청
-              </button>` : ''}` : ''}
+              ` : ''}
 
               <div class="grid grid-cols-2 gap-2 mt-1">
                 <button onclick="document.getElementById('booking-result').innerHTML='';document.getElementById('chk-resId').value='';document.getElementById('chk-phone').value=''"
