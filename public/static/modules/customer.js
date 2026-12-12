@@ -1373,7 +1373,7 @@ ${Footer.render()}
           <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
             <div class="col-span-2 md:col-span-1">
               <label class="block text-xs text-gray-500 mb-0.5">성명 <span class="text-red-400">*</span></label>
-              <input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" name="pax-name-${idx}" class="pax-name w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-cyan-400 outline-none bg-white"
+              <input type="text" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" onpointerdown="this.removeAttribute('readonly')" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" name="pax-name-${idx}" class="pax-name w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-cyan-400 outline-none bg-white"
                 placeholder="${isFirst?'예약자 실명':'탑승자 실명'}" value="${sv.name||''}">
             </div>
             <div>
