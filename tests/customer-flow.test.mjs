@@ -1,3 +1,4 @@
+import {refundPolicy} from '../src/data/refund.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -10,7 +11,7 @@ function setup() {
     document: {getElementById: id => elements[id] || null, querySelector: () => null, querySelectorAll: () => []},
     history: {pushState(){}}, navigator: {},
   });
-  ctx.window = ctx; ctx.addEventListener = (name, fn) => { listeners[name] = fn; };
+  ctx.AMK_REFUND=refundPolicy; ctx.window = ctx; ctx.addEventListener = (name, fn) => { listeners[name] = fn; };
   ctx.location.origin = 'http://localhost';
   for (const name of ['core','customer','payment','ticket']) vm.runInContext(readFileSync(`public/static/modules/${name}.js`,'utf8'),ctx);
   const run = s => vm.runInContext(s, ctx);
@@ -111,4 +112,31 @@ test('고객 링크는 프린터 출력 기능을 노출하지 않고 미결제�
   run("API.get=async()=>({success:true,data:{reservationNo:'BYO-001',status:'confirmed',paymentStatus:'pending'}});");
   const html=await run("TicketPage.show('BYO-001')");
   assert.match(html,/예약접수 · 결제 대기/);assert.doesNotMatch(html,/window\.print|팔찌 발권·출력|\/admin\/reservations/);
+});
+
+test('공유 탑승권에는 취소 권한 없음, 실패는 성공으로 표시하지 않고 서버 취소 후에만 좌석 취소 표시',async()=>{
+  const {run,ctx,elements}=setup();
+  const storage=new Map(),fields={};
+  ctx.sessionStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+  ctx.booking={id:'AMK-1',date:'2099-12-31',status:'confirmed'};
+  ctx.btn={dataset:{no:'AMK-1'},isConnected:true};
+  ctx.dialog={querySelector:k=>fields[k]??={}, remove(){}};
+  ctx.quote={date:'2026-12-12',paid:true,version:refundPolicy.version,amount:29000,rate:80,fee:5800,refund:23200,manualReview:true};
+  elements['booking-result']={innerHTML:'기존 예약'};
+  assert.doesNotMatch(run('CustomerPages.cancelActions(booking)'),/cancelBooking/);
+  run(`Refund.remember(booking.id,'example');Utils.modal=html=>{window.shown=html;return dialog};
+       API.post=async(p,b)=>b.action==='quote'?{success:true,data:{revision:'v1',refund:quote}}:
+        window.ok?{success:true,data:{status:'cancelled',refund:quote}}:{success:false,error:'다시 조회'}`);
+  assert.match(run('CustomerPages.cancelActions(booking)'),/cancelBooking/);
+  await run('CustomerPages.cancelBooking(btn)');
+  assert.match(ctx.shown,/23,200원/);
+  await fields['[data-confirm]'].onclick();
+  assert.equal(elements['booking-result'].innerHTML,'기존 예약');
+  assert.match(fields['[data-error]'].textContent,/다시 조회/);
+  ctx.ok=true;
+  delete fields['[data-confirm]'];
+  await run('CustomerPages.cancelBooking(btn)');
+  await fields['[data-confirm]'].onclick();
+  assert.match(elements['booking-result'].innerHTML,/운영사 확인 대기/);
+  assert.equal(storage.size,0);
 });
