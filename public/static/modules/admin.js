@@ -59,6 +59,7 @@ const AdminModule = (() => {
       { icon: 'fas fa-tag', label: '요금 관리', section: 'fares' },
       { icon: 'fas fa-chair', label: '좌석 배분 관리', section: 'seats' },
       { icon: 'fas fa-ticket-alt', label: '예약 관리', section: 'reservations' },
+      { icon: 'fas fa-clipboard-check', label: '승선명단', section: 'manifest' },
       { icon: 'fas fa-comment-dots', label: '문의 관리', section: 'inquiries' },
       { icon: 'fas fa-qrcode', label: '손목밴드 관리', section: 'wristbands' },
       { icon: 'fas fa-bullhorn', label: '팝업/공지 관리', section: 'popups' },
@@ -89,6 +90,7 @@ const AdminModule = (() => {
       { icon: 'fas fa-tag', label: '요금 관리', section: 'fares' },
       { icon: 'fas fa-chair', label: '좌석 배분', section: 'seats' },
       { icon: 'fas fa-ticket-alt', label: '예약 관리', section: 'reservations' },
+      { icon: 'fas fa-clipboard-check', label: '승선명단', section: 'manifest' },
       { icon: 'fas fa-comment-dots', label: '문의 관리', section: 'inquiries' },
       { icon: 'fas fa-qrcode', label: '손목밴드', section: 'wristbands' },
       { icon: 'fas fa-bullhorn', label: '팝업/공지', section: 'popups' },
@@ -7918,6 +7920,7 @@ const backupPage = async () => {
       'partners': () => partnersPage(),
       'staff': () => staffPage(),
       'work-log': () => workLogPage(),
+      'manifest': () => manifestPage(),
       'reports': () => statsAdminPage(), // /admin/reports → statsAdminPage
     };
     return pageMap[section] ? pageMap[section]() : hqDashboard();
@@ -7926,6 +7929,123 @@ const backupPage = async () => {
   // ══════════════════════════════════════════════════════════
   // 근무일지 페이지
   // ══════════════════════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════
+  // 승선명단 (날짜·회차별 탑승자 전체) — 조회 / 인쇄 / CSV
+  // ═══════════════════════════════════════════════════════
+  const _mfEsc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const _mfType = (t) => ({adult:'성인', teen:'청소년', youth:'청소년', child:'소아', senior:'경로', elder:'경로'}[t] || t || '');
+  const _mfSd = (r) => {
+    const id = r.specialDiscountType || r.specialDiscountId || '';
+    return ({'sd-military':'군인','sd-police':'경찰·소방','sd-multi-child':'다자녀'}[id]) || (id ? id : '');
+  };
+  const _mfRows = () => {
+    const st = window._mfState || {};
+    const out = [];
+    (st.reservations || []).forEach(r => {
+      if (r.status === 'cancelled' || r.status === 'refunded') return;
+      if (st.scheduleId && r.scheduleId !== st.scheduleId && r.schedule_id !== st.scheduleId) return;
+      const pax = Array.isArray(r.passengers) ? r.passengers : [];
+      const detail = Array.isArray(r.paxDetail) ? r.paxDetail : [];
+      const types = [];
+      detail.forEach(d => { for (let i = 0; i < (parseInt(d.count) || 0); i++) types.push(d.type); });
+      const n = Math.max(pax.length, parseInt(r.pax) || 0);
+      for (let i = 0; i < n; i++) {
+        const p = pax[i] || {};
+        out.push({
+          reservationNo: r.reservationNo || r.reservation_no || '', time: (st.scheduleMap || {})[r.scheduleId || r.schedule_id] || '',
+          seq: i + 1, total: n, name: p.name || (n === 1 ? (r.name || '') : ''),
+          birth: p.birth || '', gender: p.gender === 'M' ? '남' : p.gender === 'F' ? '여' : (p.gender || ''),
+          nationality: p.nationality || '', type: _mfType(types[i] || p.type || ''), discount: _mfSd(r),
+          test: r.paymentStatus === 'test' || r.isTest ? '시험' : '', notes: i === 0 ? (r.notes || '') : ''
+        });
+      }
+    });
+    out.sort((a, b) => (a.time + a.reservationNo).localeCompare(b.time + b.reservationNo) || a.seq - b.seq);
+    return out;
+  };
+  const _mfRender = () => {
+    const box = document.getElementById('mf-result');
+    if (!box) return;
+    const st = window._mfState || {};
+    const rows = _mfRows();
+    const head = ['번호','회차','예약번호','성명','생년월일','성별','국적','권종','할인','비고'];
+    box.innerHTML = rows.length === 0
+      ? '<div class="p-6 text-center text-gray-400 text-sm">해당 날짜·회차의 탑승자가 없습니다.</div>'
+      : `<div class="text-sm font-bold mb-2">총 ${rows.length}명 (예약 ${new Set(rows.map(r => r.reservationNo)).size}건)</div>
+         <div class="overflow-x-auto"><table class="w-full text-xs border-collapse" id="mf-table"><thead><tr>${head.map(h => `<th class="border px-2 py-1 bg-gray-100 text-left">${h}</th>`).join('')}</tr></thead><tbody>${
+          rows.map((r, i) => `<tr><td class="border px-2 py-1">${i + 1}</td><td class="border px-2 py-1">${_mfEsc(r.time)}</td><td class="border px-2 py-1">${_mfEsc(r.reservationNo)} (${r.seq}/${r.total})</td><td class="border px-2 py-1 font-bold">${_mfEsc(r.name)}</td><td class="border px-2 py-1">${_mfEsc(r.birth)}</td><td class="border px-2 py-1">${_mfEsc(r.gender)}</td><td class="border px-2 py-1">${_mfEsc(r.nationality)}</td><td class="border px-2 py-1">${_mfEsc(r.type)}</td><td class="border px-2 py-1">${_mfEsc(r.discount)}</td><td class="border px-2 py-1">${_mfEsc([r.test, r.notes].filter(Boolean).join(' / '))}</td></tr>`).join('')
+        }</tbody></table></div>`;
+  };
+  const manifestPage = async () => {
+    _adminState.currentSection = 'manifest';
+    const user = _ensureUser() || {};
+    const isSuper = user.role === 'super';
+    const st = window._mfState = window._mfState || {};
+    if (!st.date) st.date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+    if (!st.regionId) st.regionId = user.regionId || 'buyeo';
+    let regions = [];
+    if (isSuper) { try { regions = ((await API.get('/api/regions')).data) || []; } catch (e) {} }
+    const content = `
+      <div class="p-4">
+        <h2 class="text-lg font-bold mb-1">승선명단</h2>
+        <p class="text-xs text-gray-500 mb-3">예약 때 입력한 탑승자 정보를 날짜·회차별로 모아 봅니다. 개인정보이므로 업무 목적 외 사용·유출을 금지하며, 조회 기록이 남습니다.</p>
+        <div class="flex flex-wrap gap-2 items-end mb-3">
+          ${isSuper ? `<label class="text-xs">지역<br><select id="mf-region" class="border rounded px-2 py-1 text-sm">${regions.map(r => `<option value="${_mfEsc(r.id)}" ${r.id === st.regionId ? 'selected' : ''}>${_mfEsc(r.name)}</option>`).join('')}</select></label>` : ''}
+          <label class="text-xs">날짜<br><input type="date" id="mf-date" value="${_mfEsc(st.date)}" class="border rounded px-2 py-1 text-sm"></label>
+          <label class="text-xs">회차<br><select id="mf-sch" onchange="AdminModule.manifestFilter()" class="border rounded px-2 py-1 text-sm"><option value="">전체 회차</option></select></label>
+          <button class="bg-blue-600 text-white px-3 py-1.5 rounded text-sm" onclick="AdminModule.manifestLoad()">조회</button>
+          <button class="bg-gray-700 text-white px-3 py-1.5 rounded text-sm" onclick="AdminModule.manifestPrint()">인쇄</button>
+          <button class="bg-green-600 text-white px-3 py-1.5 rounded text-sm" onclick="AdminModule.manifestCsv()">엑셀(CSV) 저장</button>
+        </div>
+        <div id="mf-result" class="bg-white rounded border p-3 text-sm text-gray-500">날짜를 고르고 "조회"를 눌러 주세요.</div>
+      </div>`;
+    return renderAdminLayout('manifest', content, '승선명단');
+  };
+  const manifestLoad = async () => {
+    const st = window._mfState = window._mfState || {};
+    const user = _ensureUser() || {};
+    const regionSel = document.getElementById('mf-region');
+    st.regionId = regionSel ? regionSel.value : (user.regionId || st.regionId);
+    st.date = document.getElementById('mf-date')?.value || st.date;
+    const box = document.getElementById('mf-result');
+    if (box) box.innerHTML = '<div class="p-4 text-gray-400 text-sm">불러오는 중…</div>';
+    try {
+      const sc = await API.get(`/api/schedules?regionId=${encodeURIComponent(st.regionId)}`);
+      st.scheduleMap = {}; (sc.data || []).forEach(s => { st.scheduleMap[s.id] = s.time; });
+      const sel = document.getElementById('mf-sch');
+      const keep = sel ? sel.value : '';
+      if (sel) sel.innerHTML = '<option value="">전체 회차</option>' + (sc.data || []).sort((a, b) => String(a.time).localeCompare(String(b.time))).map(s => `<option value="${_mfEsc(s.id)}" ${s.id === keep ? 'selected' : ''}>${_mfEsc(s.time)}</option>`).join('');
+      st.scheduleId = sel ? sel.value : '';
+      const r = await API.get(`/api/reservations?regionId=${encodeURIComponent(st.regionId)}&date=${encodeURIComponent(st.date)}&limit=500`);
+      st.reservations = r.data || [];
+      st.total = r.total || st.reservations.length;
+      _mfRender();
+      if (st.total > st.reservations.length && box) box.insertAdjacentHTML('afterbegin', '<div class="text-xs text-red-600 mb-2">예약이 500건을 넘어 일부만 표시됩니다. 회차를 나누어 조회해 주세요.</div>');
+    } catch (e) {
+      if (box) box.innerHTML = '<div class="p-4 text-red-600 text-sm">불러오지 못했습니다. 로그인 상태와 권한을 확인해 주세요.</div>';
+    }
+  };
+  const manifestFilter = () => { const st = window._mfState || {}; st.scheduleId = document.getElementById('mf-sch')?.value || ''; _mfRender(); };
+  const manifestPrint = () => {
+    const tbl = document.getElementById('mf-table');
+    if (!tbl) { alert('먼저 조회해 주세요.'); return; }
+    const st = window._mfState || {};
+    const w = window.open('', '_blank');
+    if (!w) { alert('팝업이 막혀 있습니다. 허용해 주세요.'); return; }
+    w.document.write(`<html><head><meta charset="utf-8"><title>승선명단 ${_mfEsc(st.date)}</title><style>body{font-family:sans-serif;font-size:12px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #444;padding:3px 5px;text-align:left}th{background:#eee}</style></head><body><h3>승선명단 — ${_mfEsc(st.date)} ${_mfEsc(st.regionId)}</h3>${tbl.outerHTML}<p style="margin-top:8px">개인정보 포함 문서입니다. 사용 후 파기해 주세요.</p></body></html>`);
+    w.document.close(); w.focus(); w.print();
+  };
+  const manifestCsv = () => {
+    const rows = _mfRows();
+    if (!rows.length) { alert('먼저 조회해 주세요.'); return; }
+    const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const lines = [['번호','회차','예약번호','성명','생년월일','성별','국적','권종','할인','비고'].map(q).join(',')];
+    rows.forEach((r, i) => lines.push([i + 1, r.time, r.reservationNo + ' (' + r.seq + '/' + r.total + ')', r.name, r.birth, r.gender, r.nationality, r.type, r.discount, [r.test, r.notes].filter(Boolean).join(' / ')].map(q).join(',')));
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = `승선명단_${(window._mfState || {}).date || ''}.csv`; document.body.appendChild(a); a.click(); a.remove();
+  };
+
   const workLogPage = async () => {
     _adminState.currentSection = 'work-log';
     const user = _ensureUser() || {};
@@ -8815,6 +8935,7 @@ const backupPage = async () => {
     switchRegionDashboard,
     setTourismFilter, addTourism, editTourism, saveTourism, toggleTourismVisible, deleteTourism,
     workLogPage, autoAssignWorkLog,
+    manifestPage, manifestLoad, manifestFilter, manifestPrint, manifestCsv,
   };
 })();
 
