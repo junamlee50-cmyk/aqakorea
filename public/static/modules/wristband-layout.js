@@ -16,7 +16,7 @@
   const INFO={startLen:77,endLen:36};
   // 권종 체크 흰 네모의 실물 중심(길이 mm). 청소년 1장 시험으로 확인 예정.
   const TICK_LEN={adult:149,teen:119,child:93};
-  const TICK_SHIFT={adult:{len:2.0,w:0},teen:{len:-0.8,w:2.3}};   // adult +2.0: 12/12 실물 사진에서 청소년 쪽으로 약 2mm 치우침 → 성인 글자·로고 쪽(길이 증가)으로 이동   // 실측 보정(청소년만). len: 길이 mm(−=절취선 쪽), w: 캔버스 폭 mm(+=PNG 왼쪽)
+  const TICK_SHIFT={adult:{len:0,w:0},teen:{len:-0.8,w:2.3}};   // adult +2.0: 12/12 실물 사진에서 청소년 쪽으로 약 2mm 치우침 → 성인 글자·로고 쪽(길이 증가)으로 이동   // 실측 보정(청소년만). len: 길이 mm(−=절취선 쪽), w: 캔버스 폭 mm(+=PNG 왼쪽)
   const TICK_Y=12.25;           // 체크 중심의 폭 방향 위치(기존 값 유지)
   // 시험환경 진단 출력 전용: 체크 설계 중심과 같은 길이/폭 위치를 흰 여백에 따로 표시한다.
   const isDiag=p=>p.testMode===true && /^SBX-\d{8}-DG\d*$/.test(String(p.reservationNo||''));

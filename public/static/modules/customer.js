@@ -1725,7 +1725,7 @@ ${Footer.render()}
     const afterGroupDiscount = (gd && gd.isGroupDiscount) ? gd.finalPrice : total;
     const finalTotal = sd ? (afterGroupDiscount - sd.amount) : afterGroupDiscount;
     const specialType = document.querySelector('input[name="special_discount"]:checked')?.value || '';
-    const specialId   = document.getElementById('inp-special-id')?.value?.trim() || '';
+    const specialId   = (document.getElementById('inp-special-id')?.value?.trim()) || specialType;   // 선택한 특별할인 ID(라디오 값). 기존에는 없는 입력칸을 읽어 항상 빈 값이었음
     Store.set('cart', {
       regionId, date: s.date, scheduleId: s.scheduleId,
       paxList, pax,

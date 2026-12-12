@@ -37,7 +37,7 @@ test('실물 좌표: 체크 중심=절취선 0mm 기준 성인149·청소년119�
  const base={testMode:true,name:'시험A',date:'2026-11-19',time:'23:50',reservationNo:'SBX-20261119-P1',sequence:1,total:1};
  for(const [type,len] of [['adult',149],['teen',119],['child',93]]){
   const p=L.commands({...base,type},config);
-  const exp=type==='teen'?len-0.8:type==='adult'?len+2:len;   // 청소년 -0.8, 성인 +2.0(12/12 실물 사진)
+  const exp=type==='teen'?len-0.8:len;   // 청소년만 누적 보정 -0.8mm (성인 +2mm는 12/12 보류·0 복원)
   assert.ok(Math.abs(250-p.tick.cx-exp)<1e-9,type+' 체크 길이좌표');
  }
  const p=L.commands({...base,type:'teen'},config);
@@ -85,9 +85,9 @@ test('청소년 ✓만 누적 실측 보정(길이 -0.8, 폭 +2.3), 성인·소�
  const g=type=>L.commands({...base,type},config);
  const teen=g('teen'),adult=g('adult'),child=g('child');
  assert.ok(Math.abs(250-teen.tick.cx-118.2)<1e-9); assert.ok(Math.abs(teen.tick.cy-14.55)<1e-9);
- assert.ok(Math.abs(250-adult.tick.cx-151)<1e-9); assert.equal(adult.tick.cy,12.25);
+ assert.ok(Math.abs(250-adult.tick.cx-149)<1e-9); assert.equal(adult.tick.cy,12.25);
  const adj=L.commands({...base,type:'adult'},{...config,tickAdj:{adult:{len:0.3,w:-0.2},teen:{len:1,w:1}}});
- assert.ok(Math.abs(250-adj.tick.cx-151.3)<1e-9); assert.ok(Math.abs(adj.tick.cy-12.05)<1e-9);
+ assert.ok(Math.abs(250-adj.tick.cx-149.3)<1e-9); assert.ok(Math.abs(adj.tick.cy-12.05)<1e-9);
  assert.deepEqual(adj.text,adult.text);   // 체크 보정은 예약정보 위치에 영향 없음
  assert.throws(()=>L.validate({...config,tickAdj:{adult:{len:9}}}));
  assert.equal(250-child.tick.cx,93); assert.equal(child.tick.cy,12.25);
