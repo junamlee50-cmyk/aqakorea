@@ -64,6 +64,7 @@
   }
   function page(){
     const html=`<link rel="stylesheet" href="/static/wristband-desk.css"><main id="wristband-desk" class="wd-root">
+      ${demo()?'':'<nav class="wd-nav" style="display:flex;gap:8px;margin-bottom:14px"><a href="/admin/reservations" style="padding:8px 14px;border-radius:8px;background:#e5e7eb;color:#111;text-decoration:none;font-weight:700">← 예약 관리로 돌아가기</a><a href="/admin/manifest" style="padding:8px 14px;border-radius:8px;background:#e5e7eb;color:#111;text-decoration:none;font-weight:700">승선명단</a></nav>'}
       <header><span class="wd-kicker">AQUA MOBILITY KOREA</span><h1>QR 팔찌 발권</h1><p>${demo()?'이 컴퓨터의 가상 예약으로 시험합니다. 실제 예약·결제·문자는 변경되지 않습니다.':'예약 QR 확인 후 탑승자별로 팔찌를 출력합니다.'}</p></header>
       <section class="wd-card"><h2>1. 이 창구 설정</h2><div class="wd-grid">
       <label>창구 ID<input id="wd-station" maxlength="40" placeholder="DESK-1"></label>
