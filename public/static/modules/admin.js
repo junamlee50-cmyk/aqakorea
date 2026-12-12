@@ -7954,7 +7954,7 @@ const backupPage = async () => {
         out.push({
           reservationNo: r.reservationNo || r.reservation_no || '', time: (st.scheduleMap || {})[r.scheduleId || r.schedule_id] || '',
           seq: i + 1, total: n, name: p.name || (n === 1 ? (r.name || '') : ''),
-          birth: p.birth || '', gender: p.gender === 'M' ? '남' : p.gender === 'F' ? '여' : (p.gender || ''),
+          phone: r.phone || '', birth: p.birth || '', gender: p.gender === 'M' ? '남' : p.gender === 'F' ? '여' : (p.gender || ''),
           nationality: p.nationality || '', type: _mfType(types[i] || p.type || ''), discount: _mfSd(r),
           test: r.paymentStatus === 'test' || r.isTest ? '시험' : '', notes: i === 0 ? (r.notes || '') : ''
         });
@@ -7968,12 +7968,12 @@ const backupPage = async () => {
     if (!box) return;
     const st = window._mfState || {};
     const rows = _mfRows();
-    const head = ['번호','회차','예약번호','성명','생년월일','성별','국적','권종','할인','비고'];
+    const head = ['번호','회차','예약번호','성명','전화번호','생년월일','성별','국적','권종','할인','비고'];
     box.innerHTML = rows.length === 0
       ? '<div class="p-6 text-center text-gray-400 text-sm">해당 날짜·회차의 탑승자가 없습니다.</div>'
       : `<div class="text-sm font-bold mb-2">총 ${rows.length}명 (예약 ${new Set(rows.map(r => r.reservationNo)).size}건)</div>
          <div class="overflow-x-auto"><table class="w-full text-xs border-collapse" id="mf-table"><thead><tr>${head.map(h => `<th class="border px-2 py-1 bg-gray-100 text-left">${h}</th>`).join('')}</tr></thead><tbody>${
-          rows.map((r, i) => `<tr><td class="border px-2 py-1">${i + 1}</td><td class="border px-2 py-1">${_mfEsc(r.time)}</td><td class="border px-2 py-1">${_mfEsc(r.reservationNo)} (${r.seq}/${r.total})</td><td class="border px-2 py-1 font-bold">${_mfEsc(r.name)}</td><td class="border px-2 py-1">${_mfEsc(r.birth)}</td><td class="border px-2 py-1">${_mfEsc(r.gender)}</td><td class="border px-2 py-1">${_mfEsc(r.nationality)}</td><td class="border px-2 py-1">${_mfEsc(r.type)}</td><td class="border px-2 py-1">${_mfEsc(r.discount)}</td><td class="border px-2 py-1">${_mfEsc([r.test, r.notes].filter(Boolean).join(' / '))}</td></tr>`).join('')
+          rows.map((r, i) => `<tr><td class="border px-2 py-1">${i + 1}</td><td class="border px-2 py-1">${_mfEsc(r.time)}</td><td class="border px-2 py-1">${_mfEsc(r.reservationNo)} (${r.seq}/${r.total})</td><td class="border px-2 py-1 font-bold">${_mfEsc(r.name)}</td><td class="border px-2 py-1 whitespace-nowrap">${_mfEsc(r.phone)}</td><td class="border px-2 py-1">${_mfEsc(r.birth)}</td><td class="border px-2 py-1">${_mfEsc(r.gender)}</td><td class="border px-2 py-1">${_mfEsc(r.nationality)}</td><td class="border px-2 py-1">${_mfEsc(r.type)}</td><td class="border px-2 py-1">${_mfEsc(r.discount)}</td><td class="border px-2 py-1">${_mfEsc([r.test, r.notes].filter(Boolean).join(' / '))}</td></tr>`).join('')
         }</tbody></table></div>`;
   };
   const manifestPage = async () => {
@@ -7987,6 +7987,10 @@ const backupPage = async () => {
     if (isSuper) { try { regions = ((await API.get('/api/regions')).data) || []; } catch (e) {} }
     const content = `
       <div class="p-4">
+        <div class="flex items-center gap-2 mb-2">
+          <button class="bg-gray-200 hover:bg-gray-300 text-gray-800 px-3 py-1.5 rounded text-sm" onclick="AdminModule.navigate('reservations')"><i class="fas fa-arrow-left mr-1"></i>예약 관리로 돌아가기</button>
+          <button class="bg-gray-200 hover:bg-gray-300 text-gray-800 px-3 py-1.5 rounded text-sm" onclick="AdminModule.navigate('${isSuper ? 'hq-dashboard' : 'region-dashboard'}')"><i class="fas fa-home mr-1"></i>대시보드</button>
+        </div>
         <h2 class="text-lg font-bold mb-1">승선명단</h2>
         <p class="text-xs text-gray-500 mb-3">예약 때 입력한 탑승자 정보를 날짜·회차별로 모아 봅니다. 개인정보이므로 업무 목적 외 사용·유출을 금지하며, 조회 기록이 남습니다.</p>
         <div class="flex flex-wrap gap-2 items-end mb-3">
@@ -8039,8 +8043,8 @@ const backupPage = async () => {
     const rows = _mfRows();
     if (!rows.length) { alert('먼저 조회해 주세요.'); return; }
     const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-    const lines = [['번호','회차','예약번호','성명','생년월일','성별','국적','권종','할인','비고'].map(q).join(',')];
-    rows.forEach((r, i) => lines.push([i + 1, r.time, r.reservationNo + ' (' + r.seq + '/' + r.total + ')', r.name, r.birth, r.gender, r.nationality, r.type, r.discount, [r.test, r.notes].filter(Boolean).join(' / ')].map(q).join(',')));
+    const lines = [['번호','회차','예약번호','성명','전화번호','생년월일','성별','국적','권종','할인','비고'].map(q).join(',')];
+    rows.forEach((r, i) => lines.push([i + 1, r.time, r.reservationNo + ' (' + r.seq + '/' + r.total + ')', r.name, r.phone, r.birth, r.gender, r.nationality, r.type, r.discount, [r.test, r.notes].filter(Boolean).join(' / ')].map(q).join(',')));
     const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
     a.download = `승선명단_${(window._mfState || {}).date || ''}.csv`; document.body.appendChild(a); a.click(); a.remove();
