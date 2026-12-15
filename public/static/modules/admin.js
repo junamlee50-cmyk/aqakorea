@@ -2753,7 +2753,9 @@ const AdminModule = (() => {
                 <label class="block text-xs font-medium text-gray-700 mb-1">유형 코드</label>
                 <select id="f-type" class="w-full border rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
                   <option value="adult">adult (성인)</option>
-                  <option value="child">child (소아)</option>
+                  <option value="youth">youth (청소년)</option>
+                  <option value="child">child (어린이)</option>
+                  <option value="local">local (지역민)</option>
                   <option value="senior">senior (경로)</option>
                   <option value="group">group (단체)</option>
                   <option value="etc">etc (기타)</option>
@@ -3003,6 +3005,7 @@ const AdminModule = (() => {
   const editFare = async (regionId, idx) => {
     const fares = await _getFares(regionId);
     const f = fares[idx]; if (!f) return;
+    addFare(regionId); // 입력란 초기화 후 기존 유형과 적용일 복원
     _editingFareRegion = regionId; _editingFareIdx = idx;
     document.getElementById('fare-modal-title').textContent = '요금 수정';
     document.getElementById('f-label').value = f.label || '';
@@ -3013,11 +3016,6 @@ const AdminModule = (() => {
     document.getElementById('f-effective-to').value = f.effectiveTo || '';
     const ftype = document.getElementById('f-type'); if(ftype) ftype.value = f.type || 'adult';
     const fstatus = document.getElementById('f-status'); if(fstatus) fstatus.value = f.status || 'active';
-    addFare(regionId); // 안내 문구 갱신
-    document.getElementById('fare-modal-title').textContent = '요금 수정';
-    document.getElementById('f-label').value = f.label || '';
-    document.getElementById('f-price').value = f.price || 0;
-    document.getElementById('f-discount').value = f.discountPrice || '';
     // oldPrice + 원본 fareId를 hidden input에 보관
     let hiddenOld = document.getElementById('f-old-price');
     if (!hiddenOld) { hiddenOld = document.createElement('input'); hiddenOld.type='hidden'; hiddenOld.id='f-old-price'; document.getElementById('fare-modal').appendChild(hiddenOld); }
@@ -3034,6 +3032,7 @@ const AdminModule = (() => {
     const reason = get('f-reason').trim();
     if (!label) { Utils.toast('구분명을 입력하세요', 'error'); return; }
     if (!price) { Utils.toast('정가를 입력하세요', 'error'); return; }
+    if (!get('f-type')) { Utils.toast('요금 유형을 선택하세요', 'error'); return; }
     if (!reason) { Utils.toast('변경 사유를 입력하세요', 'error'); return; }
 
     const user = _ensureUser() || {};
@@ -3045,7 +3044,7 @@ const AdminModule = (() => {
 
     const newFare = {
       label,
-      type: get('f-type') || 'adult',
+      type: get('f-type'),
       price,
       discountPrice: parseInt(get('f-discount')) || null,
       effectiveFrom: get('f-effective') || new Date().toISOString().slice(0,10),
@@ -3577,6 +3576,8 @@ const AdminModule = (() => {
             return sid || '-';
           })(),
           totalPassengers: r.pax || 1,
+          paxDetail: r.paxDetail || [],
+          passengers: r.passengers || [],
           adultCnt: r.paxDetail?.find(p=>p.type==='adult')?.count || r.pax || 1,
           childCnt: r.paxDetail?.find(p=>p.type==='child')?.count || 0,
           totalAmount: r.totalPrice || 0,
@@ -3805,6 +3806,8 @@ const AdminModule = (() => {
         if (dbRes.success) passengersList = dbRes.data.passengers || [];
       } catch(e) {}
     }
+    const passengerTypes = (r.paxDetail || []).flatMap(line =>
+      Array(Math.max(0, Math.min(500, parseInt(line.count) || 0))).fill(line.type));
     const passengersHtml = passengersList.length > 0
       ? `<div style="margin-top:10px;border-top:1px solid #e2e8f0;padding-top:10px;">
           <div style="font-size:11px;font-weight:700;color:#6b7280;margin-bottom:6px;">
@@ -3815,7 +3818,8 @@ const AdminModule = (() => {
               <div style="display:flex;align-items:center;justify-content:space-between;background:#f8fafc;border-radius:8px;padding:5px 8px;">
                 <div style="display:flex;align-items:center;gap:6px;">
                   <span style="width:18px;height:18px;background:#3b82f6;color:white;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:10px;">${i+1}</span>
-                  <span style="font-weight:600;color:#111827;font-size:12px;">${p.name||'미입력'}</span>
+                  <span style="font-weight:600;color:#111827;font-size:12px;">${Utils.escHtml(p.name||'미입력')}</span>
+                  <span style="font-size:11px;color:#475569;">${Utils.fareLabel(passengerTypes[i] || p.type)}${p.specialApplied ? ' · 특별할인' : ''}</span>
                 </div>
                 <span style="color:#9ca3af;font-size:11px;">${p.birth||''} ${p.gender==='M'?'남':p.gender==='F'?'여':''}</span>
               </div>`).join('')}
@@ -3843,8 +3847,8 @@ const AdminModule = (() => {
           <span>${
             (() => {
               const pd = r.paxDetail || [];
-              if (pd.length > 0) return pd.map(p=>{const l=p.type==='adult'?'성인':p.type==='child'?'소아':p.type==='infant'?'유아':p.type==='senior'?'경로':p.type; return l+' '+p.count+'명';}).join(' / ');
-              return '성인 '+(r.adultCnt||r.pax||1)+'명'+(r.childCnt?' / 소아 '+r.childCnt+'명':'');
+              const summary = pd.map(p => Utils.fareLabel(p.type)+' '+p.count+'명').join(' / ');
+              return '총 '+r.totalPassengers+'명'+(summary ? ' · '+summary : '');
             })()
           }</span>
         </div>
@@ -3863,14 +3867,14 @@ const AdminModule = (() => {
             </div>` : ''}
             ${r.specialDiscountType ? `
             <div style="display:flex;justify-content:space-between;font-size:12px;color:#1d4ed8;margin-bottom:4px;">
-              <span>특별할인 (${{ military:'🪖 군인', police:'👮 경찰', fire:'🚒 소방공무원', local:'🏠 지역민', senior:'👴 노인(65세+)', disabled:'♿ 장애인', veteran:'🎖️ 국가유공자', multi_child:'👨‍👩‍👧‍👦 다자녀가정' }[r.specialDiscountType]||r.specialDiscountType} ${r.specialDiscountRate||10}%${ ['military','police','fire'].includes(r.specialDiscountType) ? ' / 직계가족 포함 전원' : ' / 본인 1명' })</span>
+              <span>특별할인 (${{'sd-military':'군인','sd-police':'경찰·소방','sd-multi-child':'다자녀',military:'군인',police:'경찰',fire:'소방공무원',local:'지역민',senior:'경로',disabled:'장애인',veteran:'국가유공자',multi_child:'다자녀가정'}[r.specialDiscountType]||Utils.escHtml(r.specialDiscountType)}${r.specialDiscountRate ? ' '+r.specialDiscountRate+'%' : ''} / 적용 ${r.specialDiscountFamily}명)</span>
               <span style="font-weight:700;">-₩${(r.specialDiscountAmount||0).toLocaleString()}</span>
             </div>
-            ${['military','police','fire'].includes(r.specialDiscountType) ? `
+            ${['military','police','fire','sd-military','sd-police','sd-fire'].includes(r.specialDiscountType) ? `
             <div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:8px 10px;font-size:11px;color:#92400e;margin-top:4px;">
               <div style="font-weight:700;margin-bottom:3px;">⚠️ 현장 서류확인 필수</div>
               <div>· 공무원 신분증 (군인증/경찰증/소방관증)</div>
-              <div>· 주민등록등본 또는 가족관계증명서</div>
+              ${r.specialDiscountFamily>1 ? '<div>· 주민등록등본 또는 가족관계증명서</div>' : ''}
               <div style="margin-top:4px;font-weight:700;color:#78350f;">미제출 시 할인 취소 → 차액 현장 결제</div>
               ${r.specialDiscountId ? `<div style="margin-top:3px;color:#6b7280;">신고번호: ${r.specialDiscountId}</div>` : ''}
             </div>` : ''}
@@ -7933,7 +7937,7 @@ const backupPage = async () => {
   // 승선명단 (날짜·회차별 탑승자 전체) — 조회 / 인쇄 / CSV
   // ═══════════════════════════════════════════════════════
   const _mfEsc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const _mfType = (t) => ({adult:'성인', teen:'청소년', youth:'청소년', child:'소아', senior:'경로', elder:'경로'}[t] || t || '');
+  const _mfType = (t) => ({adult:'성인', teen:'청소년', youth:'청소년', child:'소아', senior:'경로', elder:'경로',local:'지역민',group:'단체'}[t] || t || '');
   const _mfSd = (r) => {
     const id = r.specialDiscountType || r.specialDiscountId || '';
     return ({'sd-military':'군인','sd-police':'경찰·소방','sd-multi-child':'다자녀'}[id]) || (id ? id : '');
@@ -7955,7 +7959,7 @@ const backupPage = async () => {
           reservationNo: r.reservationNo || r.reservation_no || '', time: (st.scheduleMap || {})[r.scheduleId || r.schedule_id] || '',
           seq: i + 1, total: n, name: p.name || (n === 1 ? (r.name || '') : ''),
           phone: r.phone || '', birth: p.birth || '', gender: p.gender === 'M' ? '남' : p.gender === 'F' ? '여' : (p.gender || ''),
-          nationality: p.nationality || '', type: _mfType(types[i] || p.type || ''), discount: _mfSd(r),
+          nationality: p.nationality || '', type: _mfType(types[i] || p.type || ''), discount: p.specialApplied === false ? '' : _mfSd(r),
           test: r.paymentStatus === 'test' || r.isTest ? '시험' : '', notes: i === 0 ? (r.notes || '') : ''
         });
       }

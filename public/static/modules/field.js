@@ -238,7 +238,7 @@ const FieldModule = {
       </div>` : '';
     // 인원 상세
     const paxHtml = reservation.paxDetail && reservation.paxDetail.length
-      ? reservation.paxDetail.map(p=>`${p.type==='adult'?'성인':p.type==='child'?'소아':'기타'} ${p.count}명`).join(' · ')
+      ? reservation.paxDetail.map(p=>`${Utils.fareLabel(p.type)} ${p.count}명`).join(' · ')
       : `${reservation.pax||1}명`;
     Utils.modal(`
       <div class="modal-header">
