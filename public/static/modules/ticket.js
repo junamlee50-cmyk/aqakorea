@@ -104,7 +104,7 @@ ${BookingState.testBanner()}
             (() => {
               const pd = r.paxDetail || [];
               if (pd.length > 0) return pd.map(p=>{
-                const l=p.type==='adult'?'성인':p.type==='child'?'소아':p.type==='infant'?'유아':p.type==='senior'?'경로':p.type;
+                const l=Utils.fareLabel(p.type);
                 return l+' '+p.count+'명';
               }).join(' / ');
               return (r.pax||1)+'명';

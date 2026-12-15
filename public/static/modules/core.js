@@ -116,6 +116,14 @@ const Router = (() => {
   const go = (path, pushState=true) => {
     // 쿼리스트링 분리 (매칭은 pathname만)
     const [pathname] = path.split('?');
+    // Only a return to the same region can consume this in-tab draft.
+    if (_current.split('?')[0] === '/payment' && pathname !== '/payment') {
+      const cart = Store.get('cart');
+      if (cart && pathname !== '/reservation/' + encodeURIComponent(cart.regionId)) {
+        Store.set('bookingDraft', null);
+        Store.set('cart', null);
+      }
+    }
     _current = path;
     if (pushState && window.location.pathname + window.location.search !== path) {
       history.pushState({}, '', path);
@@ -161,6 +169,8 @@ const Router = (() => {
 
 // ── 유틸리티 ────────────────────────────────────────────────
 const Utils = {
+  fareLabel: type => ({adult:'성인', teen:'청소년', youth:'청소년', child:'어린이', infant:'유아',
+    senior:'경로', elder:'경로', local:'지역민', group:'단체'})[type] || '기타',
   // HTML 이스케이프 (XSS 방지)
   escHtml: (s) => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'),
   // 숫자 포맷
