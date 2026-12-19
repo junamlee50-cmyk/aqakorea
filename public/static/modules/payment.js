@@ -145,6 +145,10 @@ ${BookingState.testBanner()}
           <div class="summary-row"><span class="text-white/70">인원</span><span class="text-white font-bold">${cart.pax}명</span></div>
           <div class="summary-row"><span class="text-white/70">매출 귀속</span><span class="text-cyan-400 text-xs font-bold">${region.company?.name}</span></div>
         </div>
+        <div class="mb-3 text-sm leading-relaxed">
+          <strong>취소 시 환불률</strong><br>${Refund.summary}<br>${Refund.exceptions}
+          <button type="button" class="underline" onclick="CustomerPages.refundModal()">전체 환불규정 보기</button>
+        </div>
         <button onclick="PaymentModule.processPayment('${cart.regionId}')" class="btn-ocean btn-xl mb-3">
           <i class="fas fa-lock mr-2"></i>${Utils.money(cart.total)} 결제하기
         </button>
@@ -240,6 +244,7 @@ ${Footer.render()}`;
       }
       const res = await API.post('/api/reservations', { ...cart, name: `[테스트] ${cart.name || ''}`, totalAmount: cart.total, channel: 'online', isTest: true, testMode: true, paymentMethod: 'test', payMethod: '테스트(미청구)' });
       if (!res.success || !BookingState.number(res.data)) { Utils.toast(res.message || '예약 접수에 실패했습니다. 예약내역을 확인한 후 다시 시도해 주세요.', 'error'); return; }
+      Refund.remember(BookingState.number(res.data),res.cancellationToken);
       Store.set('lastReservation', { ...res.data, reservationId: BookingState.number(res.data) });
       Router.go('/payment/complete');
     } catch (e) {

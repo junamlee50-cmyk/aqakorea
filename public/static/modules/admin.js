@@ -77,10 +77,6 @@ const AdminModule = (() => {
       { icon: 'fas fa-users', label: '고객 DB', section: 'customers' },
       { icon: 'fas fa-paper-plane', label: '단체문자 캠페인', section: 'sms-campaign' },
       { icon: 'fas fa-database', label: '백업/로그', section: 'backup' },
-      { icon: 'fas fa-id-badge', label: '기사/해설사 관리', section: 'staff' },
-      { icon: 'fas fa-clipboard-list', label: '근무일지', section: 'work-log' },
-      { icon: 'fas fa-users', label: '고객 누적 DB', section: 'customers' },
-      { icon: 'fas fa-paper-plane', label: '단체문자 캠페인', section: 'sms-campaign' },
       { icon: 'fas fa-envelope', label: '우편 주소 관리', section: 'mailing' },
     ];
     const regionalMenus = [
@@ -3544,7 +3540,11 @@ const AdminModule = (() => {
               : ''}
             ${r.status === 'checkedin'
               ? `<button onclick="AdminModule.issueWristbandFromReservation('${r._dbId||r.id}','${r.id}')" class="text-xs bg-blue-50 text-blue-600 px-2 py-0.5 rounded">출력 내역</button><button onclick="AdminModule.undoReservationIssuance('${r.id}','${r._dbId||r.id}')" class="text-xs bg-yellow-50 text-yellow-800 px-2 py-0.5 rounded">발권 되돌리기</button>` : ''}
-            ${['confirmed','payment_done','pending'].includes(r.status)
+            ${r.status==='cancelled' && r.paymentStatus==='cancel_pending' && r.refundEstimate?.version &&
+                r.refundEstimate?.refund>0 && ['super','regional'].includes(_adminState.user?.role) ?
+              `<button data-booking="${Utils.escHtml(r._dbId)}" onclick="AdminModule.recordRefund(this.dataset.booking)"
+                 class="text-xs bg-blue-50 text-blue-700 px-2 py-1 rounded">환불 증빙 등록</button>`:''}
+            ${['confirmed','payment_done','pending','payment_pending'].includes(r.status)
               ? `<button onclick="AdminModule.cancelReservation('${r.id}','${r._dbId||r.id}')" class="text-xs bg-red-50 text-red-500 px-2 py-0.5 rounded hover:bg-red-100">예약 취소</button>`
               : r.status==='checkedin' ? '' : `<span class="text-xs text-gray-500">${r.status==='boarded'?'탑승완료':r.isRefunded?'환불완료':r.paymentStatus==='cancel_pending'?'환불대기':'취소 · 환불상태 확인'}</span>`}
           </div>
@@ -3592,6 +3592,7 @@ const AdminModule = (() => {
           paymentStatus: r.paymentStatus || 'paid',
           source: r.channel || '온라인',
           status: r.status || 'confirmed',
+          refundEstimate:r.refundEstimate,
           isRefunded: r.status === 'refunded' || r.paymentStatus === 'refunded',
           createdAt: r.createdAt || '',
           phone: r.phone || '',
@@ -3889,6 +3890,7 @@ const AdminModule = (() => {
           </span>
         </div>
         ${passengersHtml}
+        ${r.refundEstimate?`<div class="p-3 bg-blue-50 text-sm">${Utils.escHtml(Refund.describe(r.refundEstimate))}</div>`:''}
         <div style="margin-top:10px;padding:10px;background:#f8fafc;font-size:12px;"><b>예약 알림 발송</b>${notificationHtml}</div>
         <div style="margin-top:10px;padding-top:8px;border-top:1px solid #e2e8f0;display:flex;gap:8px;">
           ${['confirmed','payment_done','checkedin'].includes(r.status) ? `<button onclick="AdminModule.issueWristbandFromReservation('${r._dbId}','${r.id}')"
@@ -3921,7 +3923,7 @@ const AdminModule = (() => {
     if (!result.success) { Utils.toast(escape(result.error || '예약 확인에 실패했습니다.'), 'error'); return; }
     const r = result.data;
     if (undo && r.status !== 'checkedin') { Utils.toast('발권완료 예약만 되돌릴 수 있습니다. 이미 취소한 예약은 별도 확인이 필요합니다.', 'warning'); return; }
-    if (!undo && !['confirmed','payment_done','pending'].includes(r.status)) { Utils.toast('발권 실수는 발권 되돌리기를 사용해 주세요. 예약취소와는 별도입니다.', 'warning'); return; }
+    if (!undo && !['confirmed','payment_done','pending','payment_pending'].includes(r.status)) { Utils.toast('발권 실수는 발권 되돌리기를 사용해 주세요. 예약취소와는 별도입니다.', 'warning'); return; }
     const title = undo ? '발권 되돌리기' : '예약 취소';
     const explanation = undo
       ? '예약·결제·좌석은 유지하고 발권만 해제합니다. 이미 나온 팔찌는 회수·폐기해야 합니다.'
@@ -3931,6 +3933,15 @@ const AdminModule = (() => {
       <div class="modal-body space-y-3">
         <p class="font-bold">${escape(r.reservationNo)} · ${escape(r.name)}</p>
         <p>${escape(r.date)} / ${r.pax}명</p><p>${explanation}</p>
+        ${!undo && r.refund?`
+          ${r.canOverride?`<label>취소 구분
+            <select data-kind class="w-full border rounded p-2">
+              <option value="customer">고객 사정</option>
+              <option value="operator">운휴·운영사 사유 (전액)</option>
+              <option value="withdrawal">법정 청약철회 확인 (전액)</option>
+            </select></label>`:''}
+          <p class="p-3 bg-blue-50" data-quote>${escape(Refund.describe(r.refund))}</p>
+          <p class="text-sm">${escape(Refund.exceptions)}</p>`:''}
         <label class="block">처리 사유<textarea data-reason maxlength="300" class="w-full border rounded p-2" placeholder="3자 이상 입력"></textarea></label>
         <label class="block"><input data-ack type="checkbox"> ${undo ? '아직 탑승하지 않았으며, 인쇄 대기열 정리와 팔찌 미전달 또는 회수·폐기를 확인했습니다.' : '고객의 예약을 취소하는 것이 맞습니다.'}</label>
         <p data-error class="text-red-600" role="alert"></p>
@@ -3938,13 +3949,20 @@ const AdminModule = (() => {
       </div>`);
     const button=overlay.querySelector('[data-save]'), reason=overlay.querySelector('[data-reason]'), ack=overlay.querySelector('[data-ack]');
     let busy=false;
-    const enabled=()=>{button.disabled=busy || reason.value.trim().length<3 || !ack.checked;};
+    const kindInput=!undo && r.canOverride && r.refund ? overlay.querySelector('[data-kind]') : null;
+    const enabled=()=>{button.disabled=busy || reason.value.trim().length<3 || !ack.checked ||
+      (!undo && !!r.refund?.closed && (!kindInput || kindInput.value==='customer'));};
+    if(kindInput)kindInput.onchange=()=>{
+      ack.checked=false;
+      overlay.querySelector('[data-quote]').textContent=Refund.describe(kindInput.value==='customer'?r.refund:r.fullRefund);
+      enabled();
+    };
     reason.oninput=enabled;ack.onchange=enabled;
     overlay.querySelector('[data-close]').onclick=()=>{if(!busy)overlay.remove();};
     button.onclick=async()=>{
       if(busy || button.disabled)return;busy=true;enabled();
       try{
-        const body={revision:r.revision,reason:reason.value.trim(),...(undo?{recoveryChecked:true}:{cancelConfirmed:true})};
+        const body={revision:r.revision,reason:reason.value.trim(),...(undo?{recoveryChecked:true}:{cancelConfirmed:true,kind:kindInput?.value || 'customer'})};
         const res=await API.post('/api/issuance/reservations/'+encodeURIComponent(r.id)+'/'+kind,body);
         if(!res.success)throw Error(res.error||'처리 실패. 현재 상태를 다시 조회해 주세요.');
         overlay.remove();
@@ -3952,6 +3970,43 @@ const AdminModule = (() => {
         await filterReservations();
       }catch(e){overlay.querySelector('[data-error]').textContent=e.message||'통신 오류입니다. 상태를 새로 조회해 주세요.';}
       finally{busy=false;enabled();}
+    };
+  };
+  const recordRefund = async dbId => {
+    const r=(await _loadRealReservations()).find(row=>row._dbId===dbId);
+    if(!r?.refundEstimate)return Utils.toast('예약을 다시 조회해 주세요.','warning');
+    const q=r.refundEstimate;
+    const dialog=Utils.modal(`
+      <div class="modal-header"><h3 class="font-bold">환불 지급 내역 등록</h3></div>
+      <div class="modal-body space-y-3">
+        <p>${Utils.escHtml(r.id)} · ${Utils.escHtml(Refund.describe(q))}</p>
+        <p>카드 취소나 송금은 별도로 처리해 주세요. 이 화면은 확인된 결과만 기록합니다.</p>
+        <label class="block">환불 근거<select data-basis class="form-input">
+          <option value="agreed">기존 산정액 · ${Utils.money(q.refund)}</option>
+          <option value="withdrawal">법정 청약철회 · ${Utils.money(q.amount)}</option>
+          <option value="operator">운휴·운영사 사유 · ${Utils.money(q.amount)}</option>
+        </select></label>
+        <label class="block">실제 환불액(원)<input class="form-input" type="number" min="1" data-amount></label>
+        <label class="block">환불 증빙번호<input class="form-input" maxlength="80" data-receipt placeholder="거래 참조번호만 입력 (카드·계좌번호 제외)"></label>
+        <label class="block"><input type="checkbox" data-paid> 적용 약관과 법정 예외, 실제 지급 내역을 대조했습니다.</label>
+        <p data-error role="alert" class="text-red-600"></p>
+        <button class="btn-outline p-3" data-back>닫기</button>
+        <button class="btn-primary p-3" data-ok>지급 확인 기록</button>
+      </div>`);
+    const field=k=>dialog.querySelector('[data-'+k+']');
+    field('back').onclick=()=>dialog.remove();
+    field('ok').onclick=async()=>{
+      if(field('ok').disabled)return;
+      const basis=field('basis').value, amount=Number(field('amount').value),receipt=field('receipt').value.trim();
+      if(!field('paid').checked || amount!==(basis==='agreed'?q.refund:q.amount) || !/^[a-zA-Z0-9_.:/-]{4,80}$/.test(receipt)){
+        field('error').textContent='지급액, 증빙번호(영문·숫자 등 4~80자), 확인란을 다시 확인해 주세요.';return;
+      }
+      field('ok').disabled=true;
+      const res=await API.post('/api/issuance/reservations/'+encodeURIComponent(dbId)+'/refund-receipt',{basis,amount,receipt,verified:true});
+      if(!res.success || res.data?.paymentStatus!=='refunded'){
+        field('error').textContent=res.error || '등록 결과를 다시 조회해 주세요.';field('ok').disabled=false;return;
+      }
+      dialog.remove();Utils.toast('환불 지급 내역을 기록했습니다.','success');await filterReservations();
     };
   };
   const cancelReservation = (id, dbId) => _reservationAction(id, dbId, 'cancel');
@@ -4951,7 +5006,7 @@ const AdminModule = (() => {
       <div class="space-y-4">
         <div class="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 text-sm text-blue-800">
           <i class="fas fa-edit mr-2"></i>
-          <strong>관리자 직접 편집 가능:</strong> 아래 내용은 고객 화면에 즉시 반영됩니다. 버전 이력이 자동 저장됩니다.
+          <strong>환불 정책은 조회 전용입니다.</strong> 예약 시 동의한 규정을 따릅니다. 그 외 항목의 수정은 이 브라우저에 임시 저장됩니다.
         </div>
 
         <div class="bg-white rounded-xl shadow-sm p-6">
@@ -4969,18 +5024,16 @@ const AdminModule = (() => {
             <div id="terms-panel-${t.id}" class="terms-panel hidden">
               <div class="flex justify-between items-center mb-2">
                 <label class="text-sm font-medium text-gray-700">${t.label}</label>
-                <div class="flex items-center gap-2 text-xs text-gray-500">
-                  <i class="fas fa-history"></i> 최근 수정: 2025-05-01
-                  <button class="text-blue-600 hover:underline">이력 보기</button>
-                </div>
               </div>
-              <textarea id="terms-${t.id}" rows="15" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none resize-none font-mono">${terms[t.id] || getDefaultTerms(t.id)}</textarea>
+              ${t.id==='refundPolicy' ? `
+                <div class="whitespace-pre-line text-sm leading-relaxed bg-gray-50 rounded-lg p-4">${Utils.escHtml(Refund.terms)}</div>` :
+                `<textarea id="terms-${t.id}" rows="15" class="w-full border rounded-lg px-3 py-2 text-sm">${Utils.escHtml(terms[t.id] || getDefaultTerms(t.id))}</textarea>`}
             </div>
           `).join('')}
 
-          <div class="flex gap-2 mt-4">
+          <div id="terms-editor-actions" class="hidden mt-4">
             <button onclick="AdminModule.saveTerms()" class="bg-blue-600 text-white px-6 py-2 rounded-lg text-sm hover:bg-blue-700">
-              <i class="fas fa-save mr-1"></i> 저장 및 즉시 반영
+              <i class="fas fa-save mr-1"></i> 이 브라우저에 임시 저장
             </button>
             <button onclick="AdminModule.previewTerms()" class="border border-gray-300 text-gray-700 px-6 py-2 rounded-lg text-sm hover:bg-gray-50">
               <i class="fas fa-eye mr-1"></i> 미리보기
@@ -4995,6 +5048,7 @@ const AdminModule = (() => {
   };
 
   const showTermsTab = (tabId) => {
+    document.getElementById('terms-editor-actions')?.classList.toggle('hidden',tabId==='refundPolicy');
     document.querySelectorAll('.terms-panel').forEach(p => p.classList.add('hidden'));
     document.querySelectorAll('.terms-tab').forEach(t => { t.classList.remove('bg-blue-600','text-white'); t.classList.add('bg-gray-100','text-gray-600'); });
     const panel = document.getElementById(`terms-panel-${tabId}`);
@@ -5005,7 +5059,7 @@ const AdminModule = (() => {
 
   const getDefaultTerms = (id) => {
     const defaults = {
-      refundPolicy: `【환불 규정】\n\n▶ 출발 7일 전 취소: 전액 환불\n▶ 출발 3~6일 전: 결제금액의 20% 위약금\n▶ 출발 1~2일 전: 결제금액의 30% 위약금\n▶ 출발 당일: 환불 불가\n▶ 천재지변·운항불가: 전액 환불\n\n현장 구매 티켓은 현장에서만 환불 처리됩니다.`,
+      refundPolicy: Refund.terms,
       safetyRules: `【안전 수칙】\n\n1. 탑승 전 안전벨트를 반드시 착용하세요.\n2. 투어 중 창문 밖으로 손이나 머리를 내밀지 마세요.\n3. 음식물 반입 및 흡연은 금지됩니다.\n4. 임산부, 심장·고혈압 환자는 탑승 전 직원에게 문의하세요.`,
       privacyPolicy: `【개인정보처리방침】\n\n수집 항목: 성명, 연락처, 이메일\n수집 목적: 예약 및 탑승 확인\n보유 기간: 3년 (관련 법령에 따름)\n제3자 제공: 없음 (법령 근거 시 예외)`,
       serviceTerms: `【서비스 이용약관】\n\n제1조 (목적)\n이 약관은 아쿠아모빌리티코리아가 제공하는 수륙양용투어 온라인 예약 서비스 이용에 관한 기본 사항을 규정합니다.\n\n제2조 (이용자 의무)\n이용자는 본인의 예약 정보를 정확히 입력해야 하며, 부정 예약 시 예약이 취소될 수 있습니다.`,
@@ -5014,13 +5068,13 @@ const AdminModule = (() => {
   };
 
   const saveTerms = () => {
-    const terms = {};
-    ['refundPolicy','safetyRules','privacyPolicy','serviceTerms'].forEach(id => {
+    const terms = {...Settings.get('terms'),refundPolicy:Refund.terms};
+    ['safetyRules','privacyPolicy','serviceTerms'].forEach(id => {
       const el = document.getElementById(`terms-${id}`);
       if(el) terms[id] = el.value;
     });
     Settings.set('terms', terms);
-    Utils.toast('약관이 저장되어 즉시 반영됩니다.', 'success');
+    Utils.toast('이 브라우저에 임시 저장했습니다.', 'success');
   };
   const previewTerms = () => Utils.toast('약관 미리보기 창 열기 (구현 중)', 'info');
 
@@ -8924,7 +8978,7 @@ const backupPage = async () => {
     toggleSpecialDiscount, addSpecialDiscount, editSpecialDiscount, saveSpecialDiscount,
     updateSeatRatio, saveSeatRatio, saveGroupDiscount, saveSensConfig, testSms, _doTestSms,
     showWristbandDetail, searchWristbands, voidWristband, _doVoidWristband, scanCheckWristband, reissueWristband, _doReissueWristband,
-    viewReservation, cancelReservation, undoReservationIssuance, exportReservations, filterReservations, resetReservationFilter, issueWristbandFromReservation, _doIssueWristbandFromRes,
+    viewReservation, cancelReservation, recordRefund, undoReservationIssuance, exportReservations, filterReservations, resetReservationFilter, issueWristbandFromReservation, _doIssueWristbandFromRes,
     saveWristbandText,
     addPopup, editPopup, savePopup, deletePopup,
     addNotice, editNotice, saveNotice, hideNotice, deleteNotice, closeNoticeModal,

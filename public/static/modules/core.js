@@ -382,6 +382,27 @@ const Utils = {
     </div>`,
 };
 
+const Refund = {
+  ...window.AMK_REFUND,
+  describe(q) {
+    if (!q) return '환불 조건은 운영사 확인이 필요합니다.';
+    if (Number.isSafeInteger(q.settledAmount)) return '운영사 환불 확인액: '+q.settledAmount.toLocaleString('ko-KR')+'원.';
+    if (q.closed) return '탑승일 이후 일반 취소·환불은 불가합니다. 예외는 운영사에서 확인합니다.';
+    if (!q.paid) return '미결제·시험 예약으로 수수료와 환불액이 없습니다.';
+    if (q.refund == null || q.rate == null) return '예약 당시 약관과 결제 내역을 확인해 주세요. 신규 비율을 소급 적용하지 않습니다.';
+    if (!q.amount) return '무료 예약으로 수수료와 환불액이 없습니다.';
+    const won = n => Number(n).toLocaleString('ko-KR')+'원';
+    return '결제 '+won(q.amount)+' · 예상 수수료 '+won(q.fee)+' · 예상 환불 '+won(q.refund)+' ('+q.rate+'%). 법정 예외 및 실결제 내역 확인 전 예상액입니다.';
+  },
+  token(no) {
+    try { return sessionStorage.getItem('amk.cancel.'+no); } catch { return null; }
+  },
+  remember(no,token) {
+    if (!no || !token) return;
+    try { sessionStorage.setItem('amk.cancel.'+no,token); } catch {}
+  }
+};
+
 // ── 관리자 설정 (localStorage 직접 편집) ─────────────────────
 const Settings = {
   _key: 'amk_settings',
@@ -407,7 +428,7 @@ const Settings = {
     touristSpots: {},
     // 약관·환불규정
     terms: {
-      refundPolicy: `탑승 3일 전까지 취소: 전액 환불\n탑승 1일 전 취소: 50% 환불\n당일 취소: 환불 불가\n기상악화·운휴: 전액 환불 또는 일정 변경`,
+      refundPolicy: Refund.terms,
       safetyRules: `1. 구명조끼 착용 필수\n2. 안전요원 안내 준수\n3. 탑승 중 이동 금지\n4. 음식물 반입 금지\n5. 사진 촬영 시 안전 주의`,
       privacyPolicy: `개인정보 수집·이용 목적: 예약 및 탑승 관리\n수집 항목: 이름, 연락처, 생년월일\n보유 기간: 서비스 종료 후 1년`,
       serviceTerms: `아쿠아모빌리티코리아 서비스 이용약관`,
