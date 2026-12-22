@@ -6,8 +6,15 @@ const PaymentModule = {
 
   // ── 결제 페이지 ────────────────────────────────────────────
   page: async () => {
-    const cart = Store.get('cart');
+    const booking = BookingSession.resolve();
+    if (booking?.step === 'complete' || booking?.step === 'submitting') return PaymentModule.bookingResult(booking);
+    if (booking && booking.step !== 'checkout') {
+      Router.go('/reservation/'+encodeURIComponent(booking.regionId));
+      return '';
+    }
+    const cart = booking?.cart || Store.get('cart');
     if (!cart) { Router.go('/reservation'); return ''; }
+    Store.set('cart',cart);
     const regRes = await API.get(`/api/regions/${cart.regionId}`);
     if (!regRes.success || !BookingState.canBook(regRes.data)) { Utils.toast('현재 예약 접수가 불가능하거나 운영 상태를 확인할 수 없습니다.', 'warning'); Router.go('/reservation'); return ''; }
     const region = regRes.data;
@@ -237,6 +244,10 @@ ${Footer.render()}`;
     const cart = Store.get('cart');
     if (!BookingState.testMode) { Utils.toast('테스트 예약 모드가 종료되었습니다.', 'warning'); return; }
     if (PaymentModule._submitting || !cart || cart.regionId !== regionId) return;
+    const existing = BookingSession.resolve(regionId);
+    if (existing && existing.step !== 'checkout') return;
+    const booking = existing || BookingSession.create(regionId);
+    const stillOnCheckout = () => Store.get('cart') === cart && BookingSession.active()?.id === booking.id;
     PaymentModule._submitting = true;
     Utils.loading(true);
     try {
@@ -248,14 +259,32 @@ ${Footer.render()}`;
       if (!schedule || !['active','available'].includes(schedule.status) || !Number.isFinite(available) || !Number.isInteger(cart.pax) || cart.pax <= 0 || available < cart.pax) {
         Utils.toast('선택한 회차의 잔여석을 확인할 수 없거나 좌석이 부족합니다. 다시 선택해 주세요.', 'warning'); return;
       }
+      if (cart !== Store.get('cart') || !['edit','checkout'].includes(BookingSession.record(booking.id)?.step)) return;
+      const previous = BookingSession.record(booking.id);
+      BookingSession.update(booking.id,'submitting');
       const res = await API.post('/api/reservations', { ...cart, name: `[테스트] ${cart.name || ''}`, totalAmount: cart.total, channel: 'online', isTest: true, testMode: true, paymentMethod: 'test', payMethod: '테스트(미청구)' });
-      if (!res.success || !BookingState.number(res.data)) { Utils.toast(res.message || '예약 접수에 실패했습니다. 예약내역을 확인한 후 다시 시도해 주세요.', 'error'); return; }
-      Refund.remember(BookingState.number(res.data), res.cancellationToken);
-      Store.set('lastReservation', { ...res.data, reservationId: BookingState.number(res.data) });
+      const reservationNo = BookingState.number(res.data);
+      if (!res.success || !reservationNo) {
+        if (res.success || res.uncertain) {
+          if (stillOnCheckout()) { Store.set('cart',null); Router.go('/payment/complete'); }
+        } else {
+          BookingSession.update(booking.id,'checkout',{cart,draft:previous.draft});
+          Utils.toast(Utils.escHtml(res.error || res.message || '예약 접수에 실패했습니다.'), 'error');
+        }
+        return;
+      }
+      Refund.remember(reservationNo,res.cancellationToken);
+      BookingSession.update(booking.id,'complete',{reservationNo});
+      Store.set('lastReservation', {reservationNo,reservationId:reservationNo,regionId});
+      if (!stillOnCheckout()) return;
       Store.set('cart', null);
       Store.set('bookingDraft', null);
       Router.go('/payment/complete');
     } catch (e) {
+      if (BookingSession.record(booking.id)?.step === 'submitting' && stillOnCheckout()) {
+        Store.set('cart',null);
+        Router.go('/payment/complete');
+      }
       Utils.toast('예약 처리 결과를 확인할 수 없습니다. 예약내역을 먼저 확인해 주세요.', 'error');
     } finally {
       PaymentModule._submitting = false;
@@ -265,11 +294,26 @@ ${Footer.render()}`;
 
   // ── 결제 완료 + QR 탑승권 ───────────────────────────────────
   complete: async () => {
-    const reservation = Store.get('lastReservation');
-    if (!reservation) { Router.go('/'); return ''; }
-    return TicketPage.show(BookingState.number(reservation));
+    const booking = BookingSession.resolve();
+    if (booking?.step === 'complete' || booking?.step === 'submitting') return PaymentModule.bookingResult(booking);
+    const previous = Store.get('lastReservation');
+    if (!previous) { Router.go('/reservation/check'); return ''; }
+    return TicketPage.show(BookingState.number(previous));
   },
 
+  bookingResult: async booking => {
+    if (booking.step === 'submitting') return `
+      <section class="max-w-lg mx-auto p-6 space-y-4"><h1 class="text-xl font-bold">예약 접수 결과 확인</h1>
+        <p>전송된 예약의 접수 여부를 확인해 주세요. 이 화면에서는 다시 접수하지 않습니다.</p>
+        <button class="btn-primary p-3" onclick="Router.go('/reservation/check')">예약내역 확인</button>
+        <button class="btn-outline p-3" onclick="CustomerPages.restartBooking()">확인 후 새 예약</button>
+      </section>`;
+    const ticket = await TicketPage.show(booking.reservationNo);
+    return `<section class="max-w-lg mx-auto p-4 space-y-2">
+      <h1 class="font-bold">접수된 예약 · ${Utils.escHtml(booking.reservationNo)}</h1>
+      <button type="button" class="btn-outline px-4 py-2" onclick="CustomerPages.restartBooking()">새 예약 시작</button>
+    </section>` + ticket;
+  },
 
   renderWristbandPreview: (data) => {
     const wb = Settings.get('wristbandText');

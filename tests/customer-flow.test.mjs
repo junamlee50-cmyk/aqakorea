@@ -55,7 +55,8 @@ test('fare counters still work independently of ticket status', () => {
 test('QR is limited to confirmed states, including completion fresh server lookup', async () => {
   for(const status of ['confirmed','payment_done','checkedin','payment_pending','cancelled','refunded','noshow','boarded','unknown']) {
     const {run,ctx} = setup(); ctx.ticket = {reservationNo:'RES-TEST',status};
-    run('API.get=async()=>({success:true,data:ticket});');
+    ctx.sessionStorage={getItem:()=> 'a'.repeat(64)};
+    run('API.post=async()=>({success:true,data:ticket});');
     const html=await run(`TicketPage.show('RES-TEST')`);
     assert.equal(html.includes('id="ticket-qr-canvas"'),['confirmed','payment_done','checkedin'].includes(status));
     run(`Store.set('lastReservation', {reservationId:'RES-TEST',status:'confirmed'});`);
@@ -67,7 +68,7 @@ test('lookup does not invent bookings or trust local data after server failure',
   const {run,ctx,elements} = setup();
   elements['booking-result']={innerHTML:''}; elements['chk-resId']={value:'RES-2025-052668'}; elements['chk-phone']={value:'01012345678'};
   ctx.localStorage.getItem = () => JSON.stringify([{id:'RES-2025-052668',phone:'01012345678',status:'confirmed'}]);
-  run('API.get=async()=>({success:false});');
+  run('API.post=async()=>({success:false,code:"LOOKUP_MISMATCH"});');
   await run('CustomerPages.checkBooking()'); assert.match(elements['booking-result'].innerHTML,/예약 정보를 찾을 수 없습니다/);
   await run(`CustomerPages._autoCheckBooking('RES-2025-052668')`); assert.doesNotMatch(elements['booking-result'].innerHTML,/canvas|예약 확정/);
 });
@@ -75,7 +76,7 @@ test('phone suffix collision rejected; full phone match accepted', async () => {
   const {run,ctx,elements} = setup();
   elements['booking-result']={innerHTML:''}; elements['chk-resId']={value:'RES-TEST'}; elements['chk-phone']={value:'01099995678'};
   ctx.ticket = {reservationNo:'RES-TEST', phone:'01012345678',status:'confirmed'};
-  run('API.get=async()=>({success:true,data:ticket});');
+  run('API.post=async(path,b)=>b.reservationNo===ticket.reservationNo && b.phone===ticket.phone ? {success:true,data:ticket} : {success:false,code:"LOOKUP_MISMATCH"};');
   await run('CustomerPages.checkBooking()'); assert.match(elements['booking-result'].innerHTML,/예약 정보를 찾을 수 없습니다/);
   elements['chk-phone'].value='01012345678'; await run('CustomerPages.checkBooking()'); assert.match(elements['booking-result'].innerHTML,/예약 확정/);
 });
@@ -108,7 +109,8 @@ test('관리자 QR 화면은 해당 예약 상세로 복귀하고 팔찌 전용 
 });
 test('고객 링크는 프린터 출력 기능을 노출하지 않고 미결제를 확정으로 안내하지 않음',async()=>{
   const {ctx,run}=setup();ctx.location.search='?from=admin';
-  run("API.get=async()=>({success:true,data:{reservationNo:'BYO-001',status:'confirmed',paymentStatus:'pending'}});");
+  ctx.sessionStorage={getItem:()=> 'a'.repeat(64)};
+  run("API.post=async()=>({success:true,data:{reservationNo:'BYO-001',status:'confirmed',paymentStatus:'pending'}});");
   const html=await run("TicketPage.show('BYO-001')");
   assert.match(html,/예약접수 · 결제 대기/);assert.doesNotMatch(html,/window\.print|팔찌 발권·출력|\/admin\/reservations/);
 });

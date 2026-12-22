@@ -16,7 +16,7 @@ const region={id:'buyeo',name:'부여',status:'open',company:{name:'시험'},cou
 const sds=[{id:'sd-military',name:'군인',target_type:'self'},{id:'sd-police',name:'경찰·소방',target_type:'family'}].map(x=>({...x,is_active:1,discount_type:'rate',discount_value:10}));
 w.fetch=async url=>({json:async()=>({success:true,isGroupDiscount:false})});
 w.API.get=async url=>({success:true,data:url==='/api/settings/terms'?{refundPolicy:'서버에 게시한 시험 약관'}:url==='/api/regions'?[region]:url.includes('/regions/')?region:url.includes('/schedules/')?[{id:'s',time:'15:00',onlineCapacity:12,available,onlineAvailable:available,status:'active'}]:url.includes('/special-discounts')?sds:url.includes('limit=200')?[booking]:[]});
-w.API.post=async (path,payload)=>{assert.equal(path,'/api/reservations');posts++;booking={...payload,reservationNo:'TEST-ONLY',status:'confirmed',id:'TEST'};return {success:true,data:booking,cancellationToken:'fixture-authorisation'}};
+w.API.post=async (path,payload)=>{if(path==='/api/reservations/lookup')return {success:payload.token==='fixture-authorisation',data:booking};assert.equal(path,'/api/reservations');posts++;booking={...payload,reservationNo:'TEST-ONLY',status:'confirmed',id:'TEST'};return {success:true,data:booking,cancellationToken:'fixture-authorisation'}};
 w.Navbar.render=w.Footer.render=()=>'';w.Navbar.init=w.PopupManager.show=()=>{};
 w.Utils.toast=m=>w.toast=m;w.Utils.loading=()=>{};
 const app=d.createElement('script');app.textContent=fs.readFileSync('public/static/app.js','utf8');d.head.append(app);

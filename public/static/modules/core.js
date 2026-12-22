@@ -64,8 +64,10 @@ const API = {
   async post(path, body) {
     try {
       const r = await fetch(this.base + path, { method:'POST', headers: this._authHeaders(), body: JSON.stringify(body) });
-      return await r.json();
-    } catch(e) { console.error('API POST error:', path, e); return { success: false, error: e.message }; }
+      const payload = await r.json();
+      if (r.status >= 500 && payload) payload.uncertain = true;
+      return payload;
+    } catch(e) { console.error('API POST error:', path, e); return { success: false, error: e.message, uncertain:true }; }
   },
   async put(path, body) {
     try {
@@ -86,6 +88,74 @@ const API = {
     } catch(e) { return { success: false, error: e.message }; }
   },
 };
+
+// One tab keeps unfinished bookings briefly. Completed entries retain only the server receipt number.
+const BookingSession = (() => {
+  const storageKey = 'amk.booking.v2';
+  const lifetime = 30 * 60 * 1000;
+  let records = {};
+  let active = null;
+  let timer;
+  try { records = JSON.parse(sessionStorage.getItem(storageKey) || '{}') || {}; } catch {}
+  const persist = () => {
+    try {
+      if (Object.keys(records).length) sessionStorage.setItem(storageKey,JSON.stringify(records));
+      else sessionStorage.removeItem(storageKey);
+    } catch {}
+  };
+  const sweep = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    const now = Date.now();
+    for (const [id,row] of Object.entries(records)) {
+      if (!row || !Number.isFinite(row.expires) || row.expires <= now) delete records[id];
+    }
+    if (active && !records[active]) {
+      active = null;
+      Store.set('cart',null);
+      Store.set('bookingDraft',null);
+    }
+    persist();
+    const next = Math.min(...Object.values(records).map(r => r.expires));
+    if (Number.isFinite(next)) timer = setTimeout(sweep,Math.max(1,next-now+1));
+  };
+  const select = row => {
+    active = row.id;
+    try { history.replaceState({...history.state,amkBooking:row.id},''); } catch {}
+    return row;
+  };
+  const create = (regionId,bind=true) => {
+    const id = window.crypto?.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2);
+    records[id] = {id,regionId,step:'edit',expires:Date.now()+lifetime};
+    sweep();
+    active = id;
+    return bind ? select(records[id]) : records[id];
+  };
+  const resolve = (regionId,createMissing=false) => {
+    sweep();
+    const bound = history.state?.amkBooking;
+    if (bound && records[bound] && (!regionId || records[bound].regionId === regionId)) return select(records[bound]);
+    if (bound && !records[bound]) return createMissing && regionId ? create(regionId) : null;
+    const row = Object.values(records).filter(r=>!regionId || r.regionId===regionId).sort((a,b)=>b.expires-a.expires)[0];
+    if (row) return select(row);
+    return createMissing && regionId ? create(regionId) : null;
+  };
+  const record = id => {
+    if (records[id]?.expires <= Date.now()) sweep();
+    return records[id];
+  };
+  const update = (id,step,data={}) => {
+    if (!record(id)) return;
+    records[id] = {id,regionId:records[id].regionId,step,expires:Date.now()+lifetime,...data};
+    sweep();
+    return records[id];
+  };
+  sweep();
+  const receipts = () => {
+    sweep();
+    return Object.values(records).filter(r=>r.step==='complete').map(({reservationNo,regionId})=>({reservationNo,regionId}));
+  };
+  return {resolve,create,update,receipts,record,active:()=>record(active)};
+})();
 
 // ── 라우터 ──────────────────────────────────────────────────
 const Router = (() => {
@@ -117,18 +187,14 @@ const Router = (() => {
   const go = (path, pushState=true) => {
     // 쿼리스트링 분리 (매칭은 pathname만)
     const [pathname] = path.split('?');
-    // Only a return to the same region can consume this in-tab draft.
-    if (_current.split('?')[0] === '/payment' && pathname !== '/payment') {
-      const cart = Store.get('cart');
-      if (cart && pathname !== '/reservation/' + encodeURIComponent(cart.regionId)) {
-        Store.set('bookingDraft', null);
-        Store.set('cart', null);
-      }
-    }
+    const editor = document.getElementById('booking-editor');
+    editor?.saveBookingDraft?.();
     _current = path;
     const request = ++navigation;
     if (pushState && window.location.pathname + window.location.search !== path) {
-      history.pushState({}, '', path);
+      const flow = BookingSession.active();
+      const bind = flow && (pathname === '/payment' || pathname === '/payment/complete' || pathname === '/reservation/'+encodeURIComponent(flow.regionId));
+      history.pushState(bind ? {amkBooking:flow.id} : {}, '', path);
     }
     const app = document.getElementById('app');
     if (!app) return;
@@ -158,6 +224,10 @@ const Router = (() => {
     go(location.pathname + location.search, false);
   });
 
+  window.addEventListener('pageshow', e => {
+    if (e.persisted && (location.pathname.startsWith('/payment') || location.pathname.startsWith('/reservation/'))) go(location.pathname + location.search,false);
+  });
+  window.addEventListener('pagehide', () => document.getElementById('booking-editor')?.saveBookingDraft?.());
   return {
     add: (pattern, handler) => {
       const priority = _calcPriority(pattern);

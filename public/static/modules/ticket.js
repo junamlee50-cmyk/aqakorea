@@ -12,10 +12,10 @@ const TicketPage = {
     }
 
     // API에서 예약 정보 조회
-    const res = await API.get(`/api/reservations/ticket/${encodeURIComponent(reservationNo)}`);
+    const res = await CustomerPages.ticketLookup(reservationNo);
 
     if (!res.success || !res.data) {
-      return TicketPage._error('예약 정보를 찾을 수 없습니다.<br>예약번호를 다시 확인해 주세요.');
+      return CustomerPages.bookingCheck({reservationNo});
     }
 
     const r = res.data;
@@ -61,8 +61,8 @@ ${BookingState.testBanner()}
       <!-- 상태 헤더 -->
       <div class="${st.color} px-6 py-4 text-white text-center">
         <div class="text-3xl mb-1">${st.icon}</div>
-        <div class="text-xl font-black">${st.label}</div>
-        <div class="text-white/80 text-xs mt-1">${r.reservationNo}</div>
+        <div class="text-xl font-black">${Utils.escHtml(st.label)}</div>
+        <div class="text-white/80 text-xs mt-1">${Utils.escHtml(r.reservationNo)}</div>
       </div>
 
       <!-- QR 코드 영역 -->
@@ -80,11 +80,11 @@ ${BookingState.testBanner()}
       <div class="px-6 py-4 space-y-3">
         <div class="flex justify-between items-center py-2 border-b border-gray-100">
           <span class="text-gray-500 text-sm">지역</span>
-          <span class="font-bold text-navy-800">${r.regionName || r.regionId}</span>
+          <span class="font-bold text-navy-800">${Utils.escHtml(r.regionName || r.regionId)}</span>
         </div>
         <div class="flex justify-between items-center py-2 border-b border-gray-100">
           <span class="text-gray-500 text-sm">탑승일</span>
-          <span class="font-bold text-navy-800">${r.date}</span>
+          <span class="font-bold text-navy-800">${Utils.escHtml(r.date)}</span>
         </div>
         <div class="flex justify-between items-center py-2 border-b border-gray-100">
           <span class="text-gray-500 text-sm">회차</span>
@@ -92,7 +92,7 @@ ${BookingState.testBanner()}
         </div>
         <div class="flex justify-between items-center py-2 border-b border-gray-100">
           <span class="text-gray-500 text-sm">예약자</span>
-          <span class="font-bold text-navy-800">${r.name}</span>
+          <span class="font-bold text-navy-800">${Utils.escHtml(r.name)}</span>
         </div>
         <div class="flex justify-between items-center py-2 border-b border-gray-100">
           <span class="text-gray-500 text-sm">인원</span>
@@ -134,11 +134,11 @@ ${BookingState.testBanner()}
             <div class="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-2">
               <div class="flex items-center gap-2">
                 <span class="w-5 h-5 bg-blue-500 text-white text-xs rounded-full flex items-center justify-center font-bold">${i+1}</span>
-                <span class="font-semibold text-sm text-navy-800">${p.name||'미입력'}</span>
+                <span class="font-semibold text-sm text-navy-800">${Utils.escHtml(p.name||'미입력')}</span>
               </div>
               <div class="text-right text-xs text-gray-400">
-                <div>${p.birth||''} ${p.gender==='M'?'남성':p.gender==='F'?'여성':''}</div>
-                <div>${p.nationality&&p.nationality!=='KR'?'('+p.nationality+')':''}</div>
+                <div>${Utils.escHtml(p.birth||'')} ${p.gender==='M'?'남성':p.gender==='F'?'여성':''}</div>
+                <div>${p.nationality&&p.nationality!=='KR'?'('+Utils.escHtml(p.nationality)+')':''}</div>
               </div>
             </div>`).join('')}
         </div>
@@ -150,7 +150,7 @@ ${BookingState.testBanner()}
         <div class="text-xl flex-shrink-0">⚠️</div>
         <div>
           <div class="font-bold text-red-700 text-xs mb-0.5">현장 직원 확인 필요 — 특이사항</div>
-          <div class="text-red-600 text-sm font-semibold">${r.notes}</div>
+          <div class="text-red-600 text-sm font-semibold">${Utils.escHtml(r.notes)}</div>
         </div>
       </div>` : ''}
 
@@ -178,7 +178,7 @@ ${BookingState.testBanner()}
 
     <!-- 고객센터 -->
     <div class="text-center mt-4 text-white/60 text-xs">
-      ${(r.contactName && r.contactPhone) ? `예약문의: ${r.contactName} ☎ ${r.contactPhone}<br>` : ''}문의: aquamobility.co.kr | 예약번호: ${r.reservationNo}
+      ${(r.contactName && r.contactPhone) ? `예약문의: ${Utils.escHtml(r.contactName)} ☎ ${Utils.escHtml(r.contactPhone)}<br>` : ''}문의: aquamobility.co.kr | 예약번호: ${Utils.escHtml(r.reservationNo)}
     </div>
   </div>
 </div>

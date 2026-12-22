@@ -472,6 +472,8 @@ ${Footer.render()}
 
   // ── 지역별 예약 페이지 ──────────────────────────────────────
   regionPage: async (regionId) => {
+    const booking = BookingSession.resolve(regionId,true);
+    if (booking.step === 'complete' || booking.step === 'submitting') return PaymentModule.bookingResult(booking);
     const [regRes, schRes, terms] = await Promise.all([
       API.get(`/api/regions/${regionId}`),
       API.get(`/api/schedules/${regionId}`),
@@ -577,8 +579,10 @@ ${Footer.render()}
 </div>` : '';
 
     setTimeout(() => {
+      const editor = document.getElementById('booking-editor');
+      if (editor?.dataset.booking !== booking.id) return;
       Navbar.init();
-      CustomerPages.initRegionPage(region, schedules, terms.refundPolicy);
+      CustomerPages.initRegionPage(region, schedules, terms.refundPolicy, booking);
       // 해당 지역 팝업 + 전체 팝업 표시
       PopupManager.show(regionId);
     }, 100);
@@ -605,8 +609,11 @@ ${BookingState.testBanner()}
 ${noticeBannerHtml}
 
 <!-- 예약 메인 -->
-<div class="max-w-6xl mx-auto px-3 sm:px-4 py-6 sm:py-8">
+<div id="booking-editor" data-booking="${Utils.escHtml(booking.id)}" class="max-w-6xl mx-auto px-3 sm:px-4 py-6 sm:py-8">
   <div class="grid md:grid-cols-3 gap-4 sm:gap-8">
+    <div class="md:col-span-3 flex justify-end">
+      <button type="button" class="text-sm underline" onclick="CustomerPages.restartBooking()">처음부터 새 예약</button>
+    </div>
     <!-- 왼쪽: 예약 폼 -->
     <div class="md:col-span-2 space-y-4 sm:space-y-6 min-w-0">
       <!-- 날짜 선택 -->
@@ -1114,7 +1121,42 @@ ${Footer.render()}
   _state: { date: '', scheduleId: '', fares: {}, source: '', regionId: '' },
   _allSchedules: [], // 날짜별 필터링을 위한 전체 회차 목록 저장
 
-  initRegionPage: (region, schedules, refundTermsText) => {
+  restartBooking: () => {
+    const row = BookingSession.active();
+    if (!row) return Router.go('/reservation');
+    const restart = () => {
+      if (row.step === 'edit' || row.step === 'checkout') BookingSession.update(row.id,'reset');
+      Store.set('cart',null);
+      Store.set('bookingDraft',null);
+      const next = BookingSession.create(row.regionId,false);
+      const path = '/reservation/'+encodeURIComponent(row.regionId);
+      history.pushState({amkBooking:next.id},'',path);
+      Router.go(path,false);
+    };
+    if (row.step === 'complete' || row.step === 'reset') return restart();
+    Utils.confirm('현재 작성 중인 예약을 지우고 새로 시작하시겠습니까?',restart);
+  },
+
+  _bookingDraft: () => {
+    const fields = [...document.querySelectorAll('#form-section [id], #multi-child-input [id]')]
+      .filter(el => el.matches('input, select, textarea'))
+      .map(el => [el.id, el.type === 'checkbox' ? el.checked : el.value]);
+    const rows = [...document.querySelectorAll('.passenger-card')].map(card => [card.dataset.seat,
+      [...card.querySelectorAll('input,select')].map(el => el.value)]);
+    return {fields,rows};
+  },
+
+  _bookingSelection: () => {
+    const state = CustomerPages._state;
+    const paxDetail = Object.values(state.fares).filter(f=>f.count>0).map(f=>({fareId:f.id,type:f.type,count:f.count}));
+    const selectedIndex = document.getElementById('discount-passenger')?.value;
+    return {regionId:state.regionId,date:state.date,scheduleId:state.scheduleId,source:state.source,
+      refundTermsText:state.refundTermsText,paxDetail,pax:paxDetail.reduce((sum,r)=>sum+r.count,0),
+      specialDiscountId:document.querySelector('input[name="special_discount"]:checked')?.value || '',
+      specialPassengerIndex:selectedIndex != null && selectedIndex !== '' ? Number(selectedIndex) : null};
+  },
+
+  initRegionPage: (region, schedules, refundTermsText, booking) => {
     CustomerPages._state.refundTermsText = typeof refundTermsText === 'string' && refundTermsText ? refundTermsText : undefined;
     CustomerPages._state.date = '';
     CustomerPages._state.scheduleId = '';
@@ -1140,12 +1182,24 @@ ${Footer.render()}
 
     // 특별할인 API 로드 → #special-section 동적 렌더링
     const discountsReady = CustomerPages._loadSpecialDiscounts(regionId, region);
-    const cart = Store.get('cart');
-    const draft = Store.get('bookingDraft');
-    if (cart && cart.regionId === regionId && draft) {
-      // A previous amount cannot be submitted via browser Forward after editing.
-      Store.set('cart', null);
-      Store.set('bookingDraft', null);
+    const cart = booking?.cart || booking?.selection;
+    const draft = booking?.draft;
+    const editor = document.getElementById('booking-editor');
+    if (booking && editor) {
+      // Keep the field values in one place once the checkout is reopened for editing.
+      const selection = !booking.cart ? cart : Object.fromEntries(
+        ['regionId','date','scheduleId','source','pax','paxDetail','specialDiscountId','specialPassengerIndex','refundTermsText','total'].map(k=>[k,cart[k]]));
+      BookingSession.update(booking.id,'edit',draft ? {selection,draft} : {});
+      Store.set('cart',null);
+      Store.set('bookingDraft',null);
+      const save = () => {
+        if (CustomerPages._state.restoring || !editor.isConnected || BookingSession.record(booking.id)?.step !== 'edit') return;
+        BookingSession.update(booking.id,'edit',{selection:CustomerPages._bookingSelection(),draft:CustomerPages._bookingDraft()});
+      };
+      editor.saveBookingDraft = save;
+      for (const event of ['input','change','click']) editor.addEventListener(event,save);
+    }
+    if (cart && draft && cart.regionId === regionId) {
       const form = document.getElementById('form-section');
       CustomerPages._state.restoring = true;
       if (form) form.inert = true;
@@ -1842,13 +1896,8 @@ ${Footer.render()}
     const afterGroupDiscount = (gd && gd.isGroupDiscount) ? gd.finalPrice : total;
     const finalTotal = sd ? (afterGroupDiscount - sd.amount) : afterGroupDiscount;
     const specialType = sd?.type || '';
-    // Keep exact field values in this tab only; never send this draft to the API.
-    const fields = [...document.querySelectorAll('#form-section [id], #multi-child-input [id]')]
-      .filter(el => el.matches('input, select, textarea'))
-      .map(el => [el.id, el.type === 'checkbox' ? el.checked : el.value]);
-    const rows = [...passengerCards].map(card => [card.dataset.seat,
-      [...card.querySelectorAll('input,select')].map(el => el.value)]);
-    Store.set('bookingDraft', { fields, rows });
+    const draft = CustomerPages._bookingDraft();
+    Store.set('bookingDraft',draft);
     Store.set('cart', {
       regionId, date: s.date, scheduleId: s.scheduleId,
       refundTermsText: s.refundTermsText,
@@ -1874,6 +1923,13 @@ ${Footer.render()}
       notes,
       specials: specialChecks,
     });
+    const booking = BookingSession.resolve(regionId,true);
+    if (booking.step !== 'edit') {
+      Store.set('cart',null);
+      Router.go('/reservation/'+encodeURIComponent(regionId));
+      return;
+    }
+    BookingSession.update(booking.id,'checkout',{cart:Store.get('cart'),draft});
     Router.go('/payment');
   },
 
@@ -1905,19 +1961,19 @@ ${Footer.render()}
       if (values) card.querySelectorAll('input,select').forEach((el,i) => { el.value = values[i]; });
     }
     state.date = cart.date;
-    const page = new Date(cart.date+'T12:00:00');
+    const page = cart.date ? new Date(cart.date+'T12:00:00') : new Date();
     page.setDate(1);
     CustomerPages._calCurrentDate = page;
     CustomerPages.renderCalendar(page);
-    const day = document.querySelector('.cal-day.selected:not(.unavailable)');
+    const day = cart.date && document.querySelector('.cal-day.selected:not(.unavailable)');
     const scheduleReady = day ? CustomerPages.selectDate(cart.date,day) : Promise.resolve();
     if (!day) state.date = '';
     await Promise.all([discountsReady, scheduleReady]);
     if (!current()) return;
-    if (state.date === cart.date && !state.scheduleId) {
+    if (cart.scheduleId && state.date === cart.date && !state.scheduleId) {
       const slot = CustomerPages._allSchedules.find(s => s.id === cart.scheduleId);
       const button = [...document.querySelectorAll('[data-schedule-id]')].find(el => el.dataset.scheduleId === cart.scheduleId);
-      if (slot?.available >= cart.pax && button) CustomerPages.selectSchedule(cart.scheduleId, button);
+      if (slot?.available >= Math.max(1,cart.pax) && button) CustomerPages.selectSchedule(cart.scheduleId, button);
     }
     const discount = [...document.querySelectorAll('input[name="special_discount"]')]
       .find(el => el.value === cart.specialDiscountId);
@@ -1935,10 +1991,10 @@ ${Footer.render()}
     if (!current()) return;
     const total = CustomerPages._seats().reduce((sum,f) => sum + f.price,0)
       - (state.groupDiscount?.discountAmount || 0) - (state.specialDiscount?.amount || 0);
-    if (!state.scheduleId) Utils.toast('입력 내용은 유지했습니다. 날짜와 잔여석을 확인해 회차를 다시 선택해 주세요.', 'warning');
-    else if (changed || total !== cart.total) Utils.toast('요금이나 할인 조건이 변경되었습니다. 금액을 확인해 주세요.', 'warning');
+    if (cart.scheduleId && !state.scheduleId) Utils.toast('입력 내용은 유지했습니다. 날짜와 잔여석을 확인해 회차를 다시 선택해 주세요.', 'warning');
+    else if (changed || (Number.isFinite(cart.total) && total !== cart.total)) Utils.toast('요금이나 할인 조건이 변경되었습니다. 금액을 확인해 주세요.', 'warning');
     const focus = document.getElementById(state.scheduleId ? 'fare-section' : 'schedule-list');
-    if (focus) { focus.style.scrollMarginTop = '84px'; focus.scrollIntoView?.({block:'start'}); }
+    if (Number.isFinite(cart.total) && focus) { focus.style.scrollMarginTop = '84px'; focus.scrollIntoView?.({block:'start'}); }
   },
 
   // ── 예약 확인/취소 ──────────────────────────────────────────
@@ -1986,7 +2042,7 @@ ${BookingState.testBanner()}
           <label class="block text-xs font-medium text-gray-600 mb-1">예약번호 <span class="text-red-400">*</span></label>
           <input type="text" class="form-input" id="chk-resId"
             placeholder="예약번호를 입력하세요 (예: RES-2025-052668)"
-            value="${urlId || ''}"
+            value="${Utils.escHtml(urlId)}"
             oninput="this.value=this.value.toUpperCase()">
         </div>
         <div>
@@ -2006,24 +2062,36 @@ ${BookingState.testBanner()}
         class="w-full flex items-center justify-between text-sm text-gray-500 hover:text-gray-700">
         <span class="flex items-center gap-2">
           <span class="w-6 h-6 bg-gray-100 text-gray-500 text-xs font-bold rounded-full flex items-center justify-center">2</span>
-          예약번호를 모르시나요? <strong class="text-blue-600 ml-1">휴대폰번호로 조회</strong>
+          예약번호를 모르시나요? <strong class="text-blue-600 ml-1">이 탭에서 접수한 예약 조회</strong>
         </span>
         <i class="fas fa-chevron-down text-xs"></i>
       </button>
-      <div id="alt-search" class="hidden mt-4 space-y-3">
+      <form id="alt-search" class="hidden mt-4 space-y-3" onsubmit="event.preventDefault(); CustomerPages.checkBooking('alt')">
         <div>
           <label class="block text-xs font-medium text-gray-600 mb-1">휴대폰번호 <span class="text-red-400">*</span></label>
           <input type="tel" class="form-input" id="chk-alt-phone" placeholder="010-0000-0000">
         </div>
         <div>
-          <label class="block text-xs font-medium text-gray-600 mb-1">탑승일자 <span class="text-gray-400">(선택 — 입력하면 해당 날짜만 조회)</span></label>
-          <input type="date" class="form-input" id="chk-alt-date">
+          <label for="chk-alt-date" class="block text-xs font-medium text-gray-600 mb-1">탑승일자 <span class="text-gray-400">(선택)</span></label>
+          <div class="flex items-center gap-2">
+            <input id="chk-alt-date" class="form-input flex-1 min-w-0" type="text" inputmode="numeric" enterkeyhint="search"
+              placeholder="예: 20261222" autocomplete="off" aria-describedby="chk-alt-date-help chk-alt-date-error"
+              oninput="CustomerPages.lookupRideDate('edit')" onblur="CustomerPages.lookupRideDate('blur')">
+            <label class="relative flex items-center px-3 py-2 border rounded-lg text-sm text-blue-700 focus-within:ring-2">
+              <i class="fas fa-calendar-alt mr-1" aria-hidden="true"></i>달력
+              <input id="chk-alt-date-picker" type="date" min="0001-01-01" max="9999-12-31" aria-label="달력에서 탑승일 선택"
+                class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                onclick="try { this.showPicker?.(); } catch {}" onchange="CustomerPages.lookupRideDate('pick')">
+            </label>
+          </div>
+          <p id="chk-alt-date-help" class="mt-1 text-xs text-gray-500">날짜를 비우면 전체 예약을 조회합니다.</p>
+          <p id="chk-alt-date-error" class="mt-1 text-xs text-red-600" role="alert" hidden>탑승일을 연도 4자리, 월 2자리, 일 2자리의 실제 날짜로 입력해 주세요.</p>
         </div>
-        <button onclick="CustomerPages.checkBooking('alt')"
+        <button type="submit"
           class="w-full border border-blue-300 text-blue-600 py-2.5 rounded-xl font-medium hover:bg-blue-50 transition-colors flex items-center justify-center gap-2 text-sm">
           <i class="fas fa-search"></i> 예약 조회하기
         </button>
-      </div>
+      </form>
     </div>
 
     <!-- 결과 영역 -->
@@ -2046,62 +2114,69 @@ ${BookingState.testBanner()}
 ${Footer.render()}`;
   },
 
-  // ★ 핫픽스: 예약번호가 URL에 있을 때 자동 조회 (휴대폰 입력 없이 예약번호만으로 상세 표시)
-  _autoCheckBooking: async (reservationId) => {
-    if (!reservationId) return;
-    const el = document.getElementById('booking-result');
-    if (!el) return;
-    el.innerHTML = `<div class="flex flex-col items-center justify-center py-12 text-gray-400 gap-3">
-      <i class="fas fa-spinner fa-spin text-3xl text-blue-400"></i>
-      <span class="text-sm">예약 정보를 조회 중입니다...</span>
-    </div>`;
+  _verifiedPhones: new Map(),
 
-    const statusLabelMap = {
-      confirmed:       { cls:'bg-green-100 text-green-700',  label:'예약 확정' },
-      payment_pending: { cls:'bg-yellow-100 text-yellow-700',label:'결제 대기' },
-      payment_done:    { cls:'bg-blue-100 text-blue-700',    label:'결제 완료' },
-      checkedin:       { cls:'bg-cyan-100 text-cyan-700',    label:'탑승 완료' },
-      cancelled:       { cls:'bg-red-100 text-red-700',      label:'예약 취소' },
-      refunded:        { cls:'bg-gray-100 text-gray-600',    label:'환불 완료' },
-      noshow:          { cls:'bg-orange-100 text-orange-700',label:'노쇼' },
-    };
-
-    let found = null;
-    try {
-      // DB API로 직접 조회
-      const apiRes = await API.get(`/api/reservations/check/${encodeURIComponent(reservationId)}`);
-      if (apiRes.success && apiRes.data) {
-        const r = apiRes.data; const st = r.status || 'unknown';
-        found = {
-          id: BookingState.number(r),
-          regionName: r.regionName || r.regionId || '-',
-          boardingPlace: r.boardingPlace || '-',
-          date: r.date || '-',
-          schedule: r.scheduleTime || '회차 시간 확인 필요',
-          pax: r.pax || 1,
-          totalAmount: r.totalPrice || 0, originalPrice: r.originalPrice || 0, groupDiscountAmount: r.groupDiscountAmount || 0, specialDiscountAmount: r.specialDiscountAmount || 0,
-          name: r.name || '-', phone: r.phone || '-', status: st,
-          statusBadge: statusLabelMap[st] || { cls:'bg-gray-100 text-gray-600', label: st },
-          refundEstimate:r.refundEstimate, cancelable: ['confirmed','payment_done','pending','payment_pending'].includes(st),
-          wristband: ['confirmed','checkedin'].includes(st), qr: BookingState.canIssue(r),
-        };
-      }
-    } catch(e) {}
-
-    if (!found) {
-      el.innerHTML = `<div class="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-center">
-        <div class="text-3xl mb-2">🔍</div>
-        <p class="font-bold text-amber-700 mb-1">예약번호로 바로 조회할 수 없습니다</p>
-        <p class="text-sm text-amber-600 mb-4">보안을 위해 예약번호와 휴대폰번호를 함께 입력해주세요.</p>
-      </div>`;
-      // 입력창에 예약번호 자동 채우기
-      const inp = document.getElementById('chk-resId');
-      if (inp) inp.value = reservationId;
-      return;
+  _tabReceipts() {
+    const receipts = new Map();
+    for (const r of BookingSession.receipts?.() || []) {
+      if (r?.reservationNo) receipts.set(r.reservationNo, Refund.token(r.reservationNo));
     }
+    const last = BookingState.number(Store.get('lastReservation'));
+    if (last) receipts.set(last,Refund.token(last));
+    // Previous versions saved only the reservation-specific token in this tab.
+    try {
+      for (let i=0;i<sessionStorage.length;i++) {
+        const key=sessionStorage.key(i);
+        if (key?.startsWith('amk.cancel.')) {
+          const number=key.slice('amk.cancel.'.length);
+          receipts.set(number,Refund.token(number));
+        }
+      }
+    } catch (_) {}
+    return [...receipts].map(([reservationNo,token])=>({reservationNo,token}));
+  },
 
-    // 조회 성공 → 결과 렌더링 (checkBooking과 동일 포맷)
-    CustomerPages._renderBookingResult(el, found);
+  async ticketLookup(reservationNo) {
+    const token=Refund.token(reservationNo);
+    const last=Store.get('lastReservation');
+    const phone=CustomerPages._verifiedPhones.get(reservationNo) ||
+      (BookingState.number(last) === reservationNo ? last?.phone : null);
+    if (token || phone) return API.post('/api/reservations/lookup',{reservationNo,token,phone});
+    const user=Store.get('adminUser') || Store.get('user');
+    if (['super','regional','staff'].includes(user?.role))
+      return API.get('/api/reservations/ticket/'+encodeURIComponent(reservationNo));
+    return {success:false,code:'OWNER_REQUIRED'};
+  },
+
+  _bookingResult(r) {
+    const badges={
+      confirmed:['bg-green-100 text-green-700','예약 확정'],payment_done:['bg-blue-100 text-blue-700','결제 완료'],
+      pending:['bg-yellow-100 text-yellow-700','예약 대기'],payment_pending:['bg-yellow-100 text-yellow-700','결제 대기'],
+      checkedin:['bg-cyan-100 text-cyan-700','발권 완료'],boarded:['bg-indigo-100 text-indigo-700','탑승 완료'],
+      cancelled:['bg-red-100 text-red-700','예약 취소'],refunded:['bg-gray-100 text-gray-600','환불 완료'],
+      noshow:['bg-orange-100 text-orange-700','미탑승']
+    };
+    const [cls,label]=r.status==='confirmed' && r.paymentStatus==='pending' ?
+      ['bg-yellow-100 text-yellow-700','예약 접수 · 결제 대기'] : badges[r.status] || ['bg-gray-100 text-gray-600','상태 확인 필요'];
+    return {...r,id:BookingState.number(r),schedule:r.scheduleLabel || r.scheduleTime || '회차 시간 확인 필요',
+      regionName:r.regionName || r.regionId, totalAmount:r.totalPrice ?? 0, statusBadge:{cls,label},
+      cancelable:['confirmed','payment_done','pending','payment_pending'].includes(r.status),
+      wristband:['confirmed','payment_done','checkedin'].includes(r.status),qr:BookingState.canIssue(r)};
+  },
+
+  _autoCheckBooking: async (reservationNo) => {
+    const el=document.getElementById('booking-result');
+    if (!el || !reservationNo) return;
+    const token=Refund.token(reservationNo);
+    const phone=CustomerPages._verifiedPhones.get(reservationNo);
+    if (token || phone) {
+      const result=await API.post('/api/reservations/lookup',{reservationNo,token,phone});
+      if (result.success && result.data) {
+        CustomerPages._renderBookingResult(el,CustomerPages._bookingResult(result.data));
+        return;
+      }
+    }
+    el.innerHTML='<p class="bg-blue-50 rounded-xl p-4 text-sm">예약번호를 입력했습니다. 예약할 때 사용한 휴대폰번호로 조회해 주세요.</p>';
   },
 
   cancelResult: found => {
@@ -2185,24 +2260,24 @@ ${Footer.render()}`;
           <div class="flex items-start justify-between">
             <div>
               <p class="text-xs text-white/60 mb-1">예약번호</p>
-              <span class="font-black tracking-widest text-lg">${found.id}</span>
+              <span class="font-black tracking-widest text-lg">${Utils.escHtml(found.id)}</span>
             </div>
-            <span class="px-3 py-1.5 rounded-full text-xs font-bold ${badge.cls}">${badge.label}</span>
+            <span class="px-3 py-1.5 rounded-full text-xs font-bold ${badge.cls}">${Utils.escHtml(badge.label)}</span>
           </div>
         </div>
         <div class="p-5">
           <div class="space-y-2.5 text-sm mb-4">
             <div class="flex justify-between items-center border-b border-gray-50 pb-2">
               <span class="text-gray-500 flex items-center gap-1.5"><i class="fas fa-map-marker-alt w-4 text-center text-blue-400"></i>운행 지역</span>
-              <span class="font-semibold">${found.regionName}</span>
+              <span class="font-semibold">${Utils.escHtml(found.regionName)}</span>
             </div>
             <div class="flex justify-between items-center border-b border-gray-50 pb-2">
               <span class="text-gray-500 flex items-center gap-1.5"><i class="fas fa-calendar-alt w-4 text-center text-blue-400"></i>탑승일자</span>
-              <span class="font-semibold">${found.date}</span>
+              <span class="font-semibold">${Utils.escHtml(found.date)}</span>
             </div>
             <div class="flex justify-between items-center border-b border-gray-50 pb-2">
               <span class="text-gray-500 flex items-center gap-1.5"><i class="fas fa-clock w-4 text-center text-blue-400"></i>탑승시간</span>
-              <span class="font-semibold">${found.schedule || '-'}</span>
+              <span class="font-semibold">${Utils.escHtml(found.schedule || '-')}</span>
             </div>
             <div class="flex justify-between items-center border-b border-gray-50 pb-2">
               <span class="text-gray-500 flex items-center gap-1.5"><i class="fas fa-users w-4 text-center text-blue-400"></i>탑승인원</span>
@@ -2212,7 +2287,7 @@ ${Footer.render()}`;
                   if (pd.length > 0) {
                     return pd.map(p => {
                       const lbl = Utils.fareLabel(p.type);
-                      return lbl+' '+p.count+'명';
+                      return Utils.escHtml(lbl)+' '+Number(p.count)+'명';
                     }).join(' / ');
                   }
                   return (found.adultCnt||found.pax||1)+'명';
@@ -2221,7 +2296,7 @@ ${Footer.render()}`;
             </div>
             <div class="flex justify-between items-center border-b border-gray-50 pb-2">
               <span class="text-gray-500 flex items-center gap-1.5"><i class="fas fa-user w-4 text-center text-blue-400"></i>예약자</span>
-              <span class="font-semibold">${found.name} / ${maskPhone(found.phone)}</span>
+              <span class="font-semibold">${Utils.escHtml(found.name)} / ${Utils.escHtml(maskPhone(found.phone))}</span>
             </div>
             ${found.passengers && found.passengers.length > 0 ? `
             <div class="border-b border-gray-50 pb-2">
@@ -2229,19 +2304,19 @@ ${Footer.render()}`;
               <div class="space-y-1.5">
                 ${found.passengers.map((p,i) => `
                   <div class="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-2 text-xs">
-                    <span class="font-medium text-gray-700">${i+1}. ${p.name||'미입력'}</span>
-                    <span class="text-gray-400">${p.birth||''} ${p.gender==='M'?'남':p.gender==='F'?'여':''} ${p.nationality!=='KR'?'('+p.nationality+')':''}</span>
+                    <span class="font-medium text-gray-700">${i+1}. ${Utils.escHtml(p.name||'미입력')}</span>
+                    <span class="text-gray-400">${Utils.escHtml(p.label || Utils.fareLabel(p.type))}</span>
                   </div>`).join('')}
               </div>
             </div>` : ''}
             <div class="flex justify-between items-center border-b border-gray-50 pb-2">
               <span class="text-gray-500 flex items-center gap-1.5"><i class="fas fa-map-pin w-4 text-center text-blue-400"></i>탑승장</span>
-              <span class="font-semibold text-xs text-right">${found.boardingPlace}</span>
+              <span class="font-semibold text-xs text-right">${Utils.escHtml(found.boardingPlace)}</span>
             </div>
             ${found.parkingInfo && found.parkingInfo !== '-' ? `
             <div class="flex justify-between items-center border-b border-gray-50 pb-2">
               <span class="text-gray-500 flex items-center gap-1.5"><i class="fas fa-parking w-4 text-center text-blue-400"></i>주차 안내</span>
-              <span class="font-semibold text-xs text-right">${found.parkingInfo}</span>
+              <span class="font-semibold text-xs text-right">${Utils.escHtml(found.parkingInfo)}</span>
             </div>` : ''}
             <div class="flex justify-between items-center pt-1">
               <span class="text-gray-500 font-medium">결제금액</span>
@@ -2270,7 +2345,7 @@ ${Footer.render()}`;
             <div class="flex justify-center">
               <div id="auto-qr-canvas" style="padding:12px;background:white;border-radius:8px"></div>
             </div>
-            <p class="font-mono text-xs text-gray-400 mt-2">${found.id}</p>
+            <p class="font-mono text-xs text-gray-400 mt-2">${Utils.escHtml(found.id)}</p>
           </div>` : ''}
 
           <!-- 액션 버튼 -->
@@ -2281,7 +2356,7 @@ ${Footer.render()}`;
                 class="bg-blue-600 text-white py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 hover:bg-blue-700 transition-colors">
                 <i class="fas fa-print"></i>탑승권 인쇄
               </button>
-              <button onclick="Utils.copy('${found.id}');Utils.toast('예약번호가 복사되었습니다','success')"
+              <button data-no="${Utils.escHtml(found.id)}" onclick="Utils.copy(this.dataset.no);Utils.toast('예약번호가 복사되었습니다','success')"
                 class="border border-blue-300 text-blue-600 py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 hover:bg-blue-50 transition-colors">
                 <i class="fas fa-copy"></i>예약번호 복사
               </button>
@@ -2310,6 +2385,14 @@ ${Footer.render()}`;
   },
 
   // ── alt 조회 복수 결과 목록 렌더링 ─────────────────────────
+  selectLookupResult(reservationNo) {
+    const number=document.getElementById('chk-resId'), phone=document.getElementById('chk-phone');
+    if (!number || !phone) return;
+    number.value=reservationNo;
+    phone.value=document.getElementById('chk-alt-phone')?.value || '';
+    return CustomerPages.checkBooking('primary');
+  },
+
   _renderAltMultiResult: (el, list, statusLabelMap) => {
     const defaultMap = {
       confirmed:      { cls:'bg-green-100 text-green-700',  label:'예약 확정' },
@@ -2330,23 +2413,17 @@ ${Footer.render()}`;
       const name  = r.name || r.booker || '-';
       // 선택 시 primary 모드로 재조회
       return `
-        <button onclick="(function(){
-          var el=document.getElementById('chk-resId');
-          var ph=document.getElementById('chk-phone');
-          if(el) el.value='${resId}';
-          if(ph) ph.value=(document.getElementById('chk-alt-phone')?.value||'');
-          CustomerPages.checkBooking('primary');
-        })()"
+        <button data-no="${Utils.escHtml(resId)}" onclick="CustomerPages.selectLookupResult(this.dataset.no)"
           class="w-full text-left border border-gray-200 rounded-xl p-4 hover:border-blue-300 hover:bg-blue-50 transition-colors flex items-center justify-between gap-3">
           <div class="flex-1 min-w-0">
             <div class="flex items-center gap-2 mb-1">
-              <span class="font-bold text-sm text-gray-800 truncate">${resId}</span>
-              <span class="px-2 py-0.5 rounded-full text-xs font-semibold shrink-0 ${badge.cls}">${badge.label}</span>
+              <span class="font-bold text-sm text-gray-800 truncate">${Utils.escHtml(resId)}</span>
+              <span class="px-2 py-0.5 rounded-full text-xs font-semibold shrink-0 ${badge.cls}">${Utils.escHtml(badge.label)}</span>
             </div>
             <div class="text-xs text-gray-500 flex flex-wrap gap-x-3 gap-y-0.5">
-              <span><i class="fas fa-calendar-alt mr-1 text-blue-300"></i>${date}</span>
-              <span><i class="fas fa-map-marker-alt mr-1 text-blue-300"></i>${region}</span>
-              <span><i class="fas fa-user mr-1 text-blue-300"></i>${(name).slice(0,1)}${'*'.repeat(Math.max(0,name.length-1))}</span>
+              <span><i class="fas fa-calendar-alt mr-1 text-blue-300"></i>${Utils.escHtml(date)}</span>
+              <span><i class="fas fa-map-marker-alt mr-1 text-blue-300"></i>${Utils.escHtml(region)}</span>
+              <span><i class="fas fa-user mr-1 text-blue-300"></i>${Utils.escHtml(name.slice(0,1))}${'*'.repeat(Math.max(0,name.length-1))}</span>
             </div>
           </div>
           <i class="fas fa-chevron-right text-gray-300 shrink-0"></i>
@@ -2369,6 +2446,37 @@ ${Footer.render()}`;
       </div>`;
   },
 
+  // Ride dates are calendar days in Korea. Parse the digits without converting
+  // them to a timestamp in the customer's device timezone.
+  normalizeLookupDate: (raw) => {
+    const text = raw.trim();
+    if (!text) return '';
+    const iso = /^\d{8}$/.test(text)
+      ? `${text.slice(0,4)}-${text.slice(4,6)}-${text.slice(6)}` : text;
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    if (!match) return null;
+    const [year, month, day] = match.slice(1).map(Number);
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    return year > 0 && month >= 1 && month <= 12 && day >= 1 && day <= days[month-1] ? iso : null;
+  },
+
+  lookupRideDate: (source = 'submit') => {
+    const input = document.getElementById('chk-alt-date');
+    if (!input) return null;
+    const picker = document.getElementById('chk-alt-date-picker');
+    const error = document.getElementById('chk-alt-date-error');
+    if (source === 'pick') input.value = picker.value;
+    const date = CustomerPages.normalizeLookupDate(input.value);
+    const invalid = date === null && (source === 'submit' || source === 'pick');
+    input.setAttribute('aria-invalid', String(invalid));
+    if (error) error.hidden = !invalid;
+    if (picker) picker.value = date || '';
+    if (date !== null && date !== input.value && (source !== 'edit' || /^\d{8}$/.test(input.value))) input.value = date;
+    if (invalid) input.focus();
+    return date;
+  },
+
   // ── 예약 조회 실행 ──────────────────────────────────────────
   checkBooking: async (mode = 'primary') => {
     const el = document.getElementById('booking-result');
@@ -2382,252 +2490,50 @@ ${Footer.render()}`;
       if (!phone || phone.length < 10) { Utils.toast('휴대폰번호를 정확히 입력해주세요', 'warning'); return; }
     } else {
       phone   = (document.getElementById('chk-alt-phone')?.value || '').trim().replace(/[^0-9]/g, '');
-      altDate = (document.getElementById('chk-alt-date')?.value  || '').trim();
+      altDate = CustomerPages.lookupRideDate();
+      if (altDate === null) return;
       if (!phone || phone.length < 10) { Utils.toast('휴대폰번호를 정확히 입력해주세요', 'warning'); return; }
       // altDate는 선택사항 — 입력 시 해당 날짜만 필터, 미입력 시 전체 조회
     }
 
-    // 로딩
-    if (el) el.innerHTML = `
-      <div class="flex flex-col items-center justify-center py-12 text-gray-400 gap-3">
-        <i class="fas fa-spinner fa-spin text-3xl text-blue-400"></i>
-        <span class="text-sm">예약 정보를 조회 중입니다...</span>
-      </div>`;
-
-    // 휴대폰 번호 매칭: normalized_phone 우선, phone fallback, 전체 번호 일치만 허용
-    const phoneMatch = (raw, input) => {
-      const normalized = (raw.normalized_phone || '').replace(/[^0-9]/g, '');
-      const plain      = (raw.phone           || '').replace(/[^0-9]/g, '');
-      const inp        = (input || '').replace(/[^0-9]/g, '');
-      if (!inp) return false;
-      // 정규화 번호 완전 일치 우선
-      if (normalized && normalized === inp) return true;
-      // phone 원본 숫자 완전 일치
-      if (plain && plain === inp) return true;
-      return false;
-    };
-
-    try {
-      let found = null;
-
-      // 1) DB API 직접 조회 (주요 경로)
-      try {
-        const statusLabelMap = {
-          confirmed:      { cls:'bg-green-100 text-green-700',  label:'예약 확정' },
-          payment_pending:{ cls:'bg-yellow-100 text-yellow-700',label:'결제 대기' },
-          payment_done:   { cls:'bg-blue-100 text-blue-700',    label:'결제 완료' },
-          checkedin:      { cls:'bg-cyan-100 text-cyan-700',    label:'탑승 완료' },
-          cancelled:      { cls:'bg-red-100 text-red-700',      label:'예약 취소' },
-          refunded:       { cls:'bg-gray-100 text-gray-600',    label:'환불 완료' },
-          noshow:         { cls:'bg-orange-100 text-orange-700',label:'노쇼' },
-        };
-        if (mode === 'primary' && resId) {
-          // 예약번호로 직접 조회
-          const apiRes = await API.get(`/api/reservations/check/${encodeURIComponent(resId)}`);
-          if (apiRes.success && apiRes.data) {
-            const r = apiRes.data;
-            // 휴대폰 번호 매칭
-            const dbPhone = (r.phone || '').replace(/[^0-9]/g, '');
-            const inPhone = phone.replace(/[^0-9]/g, '');
-            if (dbPhone === inPhone) {
-              const st = r.status || 'unknown';
-              found = {
-                id: BookingState.number(r),
-                regionName: r.regionName || r.regionId || '-',
-                boardingPlace: r.boardingPlace || '-',
-                parkingInfo: r.parkingInfo || '-',
-                customerService: r.customerService || '',
-                contactName: r.contactName || '', contactPhone: r.contactPhone || '',
-                date: r.date || '-',
-                schedule: r.scheduleTime || '회차 시간 확인 필요',
-                pax: r.pax || 1,
-                paxDetail: r.paxDetail || [],
-                passengers: r.passengers || [],
-                adultCnt: (() => {
-                  const pd = r.paxDetail || [];
-                  const a = pd.find(p=>p.type==='adult');
-                  return a ? a.count : (r.pax || 1);
-                })(),
-                childCnt: (() => {
-                  const pd = r.paxDetail || [];
-                  return pd.filter(p=>p.type!=='adult').reduce((s,p)=>s+(p.count||0),0);
-                })(),
-                totalAmount: r.totalPrice || 0, originalPrice: r.originalPrice || 0, groupDiscountAmount: r.groupDiscountAmount || 0, specialDiscountAmount: r.specialDiscountAmount || 0,
-                name: r.name || '-',
-                phone: r.phone || '-',
-                status: st,
-                statusBadge: statusLabelMap[st] || { cls:'bg-gray-100 text-gray-600', label: st },
-                refundEstimate:r.refundEstimate, cancelable: ['confirmed','payment_done','pending','payment_pending'].includes(st),
-                wristband: ['confirmed','payment_done','checkedin'].includes(st),
-                qr: BookingState.canIssue(r),
-              };
-            }
-          }
-        } else if (mode === 'alt') {
-          // 휴대폰번호로 조회 → 서버에서 검증 (lookup API 사용)
-          const altRes = await API.post('/api/reservations/lookup', {
-            reservationNo: altId || resNo,
-            phone: phone,
-          });
-          if (altRes.success && altRes.data) {
-            const r = altRes.data; const st = r.status || 'unknown';
-            found = {
-              id: r.reservationNo || r.id, regionName: r.regionName || r.regionId || '-',
-              boardingPlace: '-', date: r.date || '-',
-              schedule: r.scheduleTime || '회차 시간 확인 필요', pax: r.pax || 1,
-              totalAmount: r.totalPrice || 0, originalPrice: r.originalPrice || 0, groupDiscountAmount: r.groupDiscountAmount || 0, specialDiscountAmount: r.specialDiscountAmount || 0, name: r.name || '-',
-              phone: r.phone || '-', status: st,
-              statusBadge: statusLabelMap[st] || { cls:'bg-gray-100 text-gray-600', label: st },
-              refundEstimate:r.refundEstimate, cancelable: ['confirmed','payment_done','pending','payment_pending'].includes(st), wristband: ['confirmed'].includes(st), qr: BookingState.canIssue(r),
-              isTest: r.isTest,
-            };
-          }
-        }
-      } catch(apiErr) { console.warn('API 조회 실패:', apiErr); }
-
-      // ── 조회 실패 ───────────────────────────────────────────
-      if (!found) {
-        if (el) el.innerHTML = `
-          <div class="bg-red-50 border border-red-200 rounded-2xl p-6 text-center">
-            <div class="text-4xl mb-3">😔</div>
-            <p class="font-bold text-red-700 mb-1 text-lg">예약 정보를 찾을 수 없습니다</p>
-            <p class="text-sm text-red-500 mb-4">
-              ${mode === 'primary'
-                ? '예약번호 또는 휴대폰번호를 다시 확인해주세요.<br>예약번호 형식: <strong>RES-2025-052668</strong> 또는 <strong>AMK-20250501-0001</strong>'
-                : '입력하신 휴대폰번호 또는 탑승일자와 일치하는 예약을 찾을 수 없습니다.'}
-            </p>
-            <div class="flex flex-col sm:flex-row gap-2 justify-center">
-              <button onclick="document.getElementById('booking-result').innerHTML=''"
-                class="border border-gray-300 text-gray-600 px-5 py-2.5 rounded-xl text-sm font-medium hover:bg-gray-50">
-                <i class="fas fa-redo mr-1"></i>다시 조회하기
-              </button>
-              <button onclick="Router.go('/inquiry')"
-                class="bg-blue-600 text-white px-5 py-2.5 rounded-xl text-sm font-medium hover:bg-blue-700">
-                <i class="fas fa-headset mr-1"></i>고객센터 문의
-              </button>
-            </div>
-          </div>`;
+    if (!el) return;
+    el.innerHTML='<p class="p-4 text-center text-sm">예약 정보를 확인하고 있습니다.</p>';
+    const matches=new Map();
+    let failed=false;
+    if (mode==='primary') {
+      const response=await API.post('/api/reservations/lookup',{reservationNo:resId,phone});
+      if (response.success && response.data) matches.set(resId,response.data);
+      else failed=response.code!=='LOOKUP_MISMATCH';
+    } else {
+      const saved=CustomerPages._tabReceipts();
+      if (!saved.length) {
+        el.innerHTML='<p class="bg-blue-50 rounded-xl p-4 text-sm">이 탭에 저장된 예약 접수 기록이 없습니다. 문자나 완료 화면의 예약번호와 휴대폰번호를 위에 입력해 주세요. 예약번호를 찾기 어려우시면 예약한 지역 운영사에 문의해 주세요.</p>';
         return;
       }
-
-      // ── 조회 성공 ───────────────────────────────────────────
-      // 전역 임시 변수에 저장 → onclick 속성에서 JSON 직렬화 없이 호출 (따옴표 충돌 방지)
-      window.__amkTicket = found;
-      const badge = found.statusBadge || { cls:'bg-gray-100 text-gray-600', label: found.status };
-      const isCancelled = ['cancelled','refunded','noshow'].includes(found.status);
-      const cancelWarning = found.cancelable ? CustomerPages.cancelActions(found) : '';
-
-      if (el) el.innerHTML = `
-        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <!-- 상단 헤더 바 -->
-          <div class="bg-gradient-to-r from-navy-900 to-blue-800 px-5 py-4 text-white">
-            <div class="flex items-start justify-between">
-              <div>
-                <p class="text-xs text-white/60 mb-1">예약번호</p>
-                <span class="font-black tracking-widest text-lg">${found.id}</span>
-              </div>
-              <span class="px-3 py-1.5 rounded-full text-xs font-bold ${badge.cls}">${badge.label}</span>
-            </div>
-          </div>
-
-          <!-- 탑승 정보 -->
-          <div class="p-5">
-            <div class="space-y-2.5 text-sm">
-              <div class="flex justify-between items-center border-b border-gray-50 pb-2">
-                <span class="text-gray-500 flex items-center gap-1.5"><i class="fas fa-map-marker-alt w-4 text-center text-blue-400"></i>운행 지역</span>
-                <span class="font-semibold">${found.regionName}</span>
-              </div>
-              <div class="flex justify-between items-center border-b border-gray-50 pb-2">
-                <span class="text-gray-500 flex items-center gap-1.5"><i class="fas fa-calendar-alt w-4 text-center text-blue-400"></i>탑승일자</span>
-                <span class="font-semibold">${found.date}</span>
-              </div>
-              <div class="flex justify-between items-center border-b border-gray-50 pb-2">
-                <span class="text-gray-500 flex items-center gap-1.5"><i class="fas fa-clock w-4 text-center text-blue-400"></i>출발 회차</span>
-                <span class="font-semibold">${found.schedule} 출발</span>
-              </div>
-              <div class="flex justify-between items-center border-b border-gray-50 pb-2">
-                <span class="text-gray-500 flex items-center gap-1.5"><i class="fas fa-anchor w-4 text-center text-blue-400"></i>탑승장</span>
-                <span class="font-medium text-xs text-right max-w-[180px]">${found.boardingPlace || '현장 안내 확인'}</span>
-              </div>
-              <div class="flex justify-between items-center border-b border-gray-50 pb-2">
-                <span class="text-gray-500 flex items-center gap-1.5"><i class="fas fa-user w-4 text-center text-blue-400"></i>예약자</span>
-                <span class="font-medium">${(found.name||'').slice(0,1)}${'*'.repeat(Math.max(0,(found.name||'').length-1))}</span>
-              </div>
-              <div class="flex justify-between items-center border-b border-gray-50 pb-2">
-                <span class="text-gray-500 flex items-center gap-1.5"><i class="fas fa-users w-4 text-center text-blue-400"></i>탑승인원</span>
-                <span class="font-medium">성인 ${found.adultCnt}명${found.childCnt ? ' · 소아 '+found.childCnt+'명' : ''}</span>
-              </div>
-              <div class="flex justify-between items-center pt-1">
-                <span class="text-gray-500 font-medium">결제금액</span>
-                <span class="font-black text-xl text-blue-700">${(String(found.name||'').startsWith('[테스트]') && !found.totalAmount && (found.originalPrice||0) > 0) ? '₩' + Math.max(0, found.originalPrice - (found.groupDiscountAmount||0) - (found.specialDiscountAmount||0)).toLocaleString() + ' <small style="font-weight:400;font-size:12px;color:#6b7280">(테스트 · 미청구)</small>' : '₩' + (found.totalAmount||0).toLocaleString()}</span>
-              </div>
-            </div>
-
-            <!-- 안내 배지 -->
-            ${found.wristband ? `
-            <div class="mt-4 flex items-center gap-2 bg-cyan-50 border border-cyan-200 rounded-xl p-3 text-xs text-cyan-800">
-              <i class="fas fa-band-aid text-cyan-500"></i>
-              <span><strong>QR 손목밴드</strong> — 현장 도착 시 탑승신고서 작성 후 직원에게 QR 제시 → 손목밴드 수령</span>
-            </div>` : ''}
-            ${isCancelled ? `
-            <div class="mt-4 bg-red-50 rounded-xl p-3 text-xs text-red-700 text-center">
-              <i class="fas fa-info-circle mr-1"></i>
-              ${found.status === 'cancelled' ? CustomerPages.cancelResult(found) :
-                found.status === 'refunded'  ? '환불 처리가 완료된 예약입니다.' :
-                '미탑승 처리된 예약입니다. 환불 조건은 운영사에 문의해 주세요.'}
-            </div>` : cancelWarning ? `<div class="mt-3">${cancelWarning}</div>` : ''}
-
-            <!-- 액션 버튼 -->
-            <div class="mt-5 space-y-2">
-              ${!isCancelled ? `
-              <div class="grid grid-cols-2 gap-2">
-                <button onclick="CustomerPages._openTicketModal()"
-                  class="bg-blue-600 text-white py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 hover:bg-blue-700 transition-colors">
-                  <i class="fas fa-qrcode"></i>QR 탑승권 보기
-                </button>
-                <button onclick="Router.go('/reservation/check?id=${found.id}')"
-                  class="border border-blue-300 text-blue-600 py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 hover:bg-blue-50 transition-colors">
-                  <i class="fas fa-share-alt"></i>링크 공유
-                </button>
-              </div>
-              ` : ''}
-
-              <div class="grid grid-cols-2 gap-2 mt-1">
-                <button onclick="document.getElementById('booking-result').innerHTML='';document.getElementById('chk-resId').value='';document.getElementById('chk-phone').value=''"
-                  class="border border-gray-200 text-gray-500 py-2.5 rounded-xl text-xs hover:bg-gray-50 transition-colors flex items-center justify-center gap-1">
-                  <i class="fas fa-search"></i>다시 조회
-                </button>
-                <button onclick="Router.go('/inquiry')"
-                  class="border border-gray-200 text-gray-500 py-2.5 rounded-xl text-xs hover:bg-gray-50 transition-colors flex items-center justify-center gap-1">
-                  <i class="fas fa-headset"></i>고객센터
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>`;
-
-    } catch (err) {
-      console.error('checkBooking error:', err);
-      if (el) el.innerHTML = `
-        <div class="bg-yellow-50 border border-yellow-200 rounded-2xl p-6 text-center">
-          <i class="fas fa-exclamation-triangle text-yellow-400 text-2xl mb-2"></i>
-          <p class="font-semibold text-yellow-700">조회 중 오류가 발생했습니다</p>
-          <p class="text-sm text-gray-500 mt-1">잠시 후 다시 시도해주세요.</p>
-          <div class="flex gap-2 justify-center mt-4">
-            <button onclick="CustomerPages.checkBooking()"
-              class="border border-yellow-300 text-yellow-600 px-5 py-2 rounded-xl text-sm hover:bg-yellow-50">
-              <i class="fas fa-redo mr-1"></i>다시 시도
-            </button>
-            <button onclick="Router.go('/inquiry')"
-              class="bg-blue-600 text-white px-5 py-2 rounded-xl text-sm hover:bg-blue-700">
-              <i class="fas fa-headset mr-1"></i>고객센터
-            </button>
-          </div>
-        </div>`;
+      const receipts=saved.filter(r=>r.token);
+      for(let i=0;i<receipts.length;i+=20) {
+        const response=await API.post('/api/reservations/lookup',{receipts:receipts.slice(i,i+20),phone,date:altDate});
+        if (!response.success || !Array.isArray(response.data)) {failed=true;break;}
+        for(const row of response.data) matches.set(row.reservationNo,row);
+      }
+      for(const r of saved.filter(r=>!r.token)) {
+        const response=await API.post('/api/reservations/lookup',{reservationNo:r.reservationNo,phone});
+        if (response.success && response.data) {
+          if (!altDate || response.data.date===altDate) matches.set(r.reservationNo,response.data);
+        } else if(response.code!=='LOOKUP_MISMATCH') failed=true;
+      }
     }
+    if (!matches.size || failed) {
+      el.innerHTML=failed ? '<p role="alert" class="bg-amber-50 rounded-xl p-4 text-sm">서버에서 예약 조회 결과를 확인할 수 없습니다. 잠시 후 다시 조회해 주세요.</p>' :
+        '<p role="status" class="bg-blue-50 rounded-xl p-4 text-sm">예약 정보를 찾을 수 없습니다. 입력한 예약번호, 휴대폰번호와 탑승일을 확인해 주세요.</p>';
+      return;
+    }
+    const results=[...matches.values()].map(r=>CustomerPages._bookingResult(r));
+    for(const r of results) CustomerPages._verifiedPhones.set(r.id,phone);
+    if(results.length>1) CustomerPages._renderAltMultiResult(el,results);
+    else CustomerPages._renderBookingResult(el,results[0]);
   },
 
-  // ── 문의 페이지 ─────────────────────────────────────────────
   inquiry: async () => {
     setTimeout(() => Navbar.init(), 100);
     return `
