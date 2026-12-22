@@ -59,11 +59,11 @@ const AdminModule = (() => {
       { icon: 'fas fa-tag', label: '요금 관리', section: 'fares' },
       { icon: 'fas fa-chair', label: '좌석 배분 관리', section: 'seats' },
       { icon: 'fas fa-ticket-alt', label: '예약 관리', section: 'reservations' },
+      { icon: 'fas fa-file-contract', label: '약관/환불정책', section: 'terms' },
       { icon: 'fas fa-clipboard-check', label: '승선명단', section: 'manifest' },
       { icon: 'fas fa-comment-dots', label: '문의 관리', section: 'inquiries' },
       { icon: 'fas fa-qrcode', label: '손목밴드 관리', section: 'wristbands' },
       { icon: 'fas fa-bullhorn', label: '팝업/공지 관리', section: 'popups' },
-      { icon: 'fas fa-file-contract', label: '약관/환불정책', section: 'terms' },
       { icon: 'fas fa-search', label: 'SEO 관리', section: 'seo' },
       { icon: 'fas fa-sms', label: 'SMS 관리', section: 'sms' },
       { icon: 'fas fa-chart-bar', label: '통계/보고서', section: 'stats-admin' },
@@ -77,10 +77,6 @@ const AdminModule = (() => {
       { icon: 'fas fa-users', label: '고객 DB', section: 'customers' },
       { icon: 'fas fa-paper-plane', label: '단체문자 캠페인', section: 'sms-campaign' },
       { icon: 'fas fa-database', label: '백업/로그', section: 'backup' },
-      { icon: 'fas fa-id-badge', label: '기사/해설사 관리', section: 'staff' },
-      { icon: 'fas fa-clipboard-list', label: '근무일지', section: 'work-log' },
-      { icon: 'fas fa-users', label: '고객 누적 DB', section: 'customers' },
-      { icon: 'fas fa-paper-plane', label: '단체문자 캠페인', section: 'sms-campaign' },
       { icon: 'fas fa-envelope', label: '우편 주소 관리', section: 'mailing' },
     ];
     const regionalMenus = [
@@ -90,11 +86,11 @@ const AdminModule = (() => {
       { icon: 'fas fa-tag', label: '요금 관리', section: 'fares' },
       { icon: 'fas fa-chair', label: '좌석 배분', section: 'seats' },
       { icon: 'fas fa-ticket-alt', label: '예약 관리', section: 'reservations' },
+      { icon: 'fas fa-file-contract', label: '약관/환불정책', section: 'terms' },
       { icon: 'fas fa-clipboard-check', label: '승선명단', section: 'manifest' },
       { icon: 'fas fa-comment-dots', label: '문의 관리', section: 'inquiries' },
       { icon: 'fas fa-qrcode', label: '손목밴드', section: 'wristbands' },
       { icon: 'fas fa-bullhorn', label: '팝업/공지', section: 'popups' },
-      { icon: 'fas fa-file-contract', label: '약관/환불정책', section: 'terms' },
       { icon: 'fas fa-sms', label: 'SMS 발송', section: 'sms' },
       { icon: 'fas fa-calculator', label: '정산 관리', section: 'settlement' },
       { icon: 'fas fa-chart-bar', label: '통계', section: 'stats-admin' },
@@ -679,7 +675,7 @@ const AdminModule = (() => {
           <td class="px-4 py-3 text-right font-medium">${(rs.reservations||0).toLocaleString()}건</td>
           <td class="px-4 py-3 text-right font-medium text-blue-600">₩${(rs.revenue||0).toLocaleString()}</td>
           <td class="px-4 py-3 text-center">
-            <span class="text-xs ${r.onlineRatio >= 70 ? 'text-green-600' : 'text-orange-500'}">${r.onlineRatio||70}% / ${r.offlineRatio||30}%</span>
+            <span class="text-xs ${r.onlineRatio >= 70 ? 'text-green-600' : 'text-orange-500'}">${r.onlineRatio??70}% / ${r.offlineRatio??30}%</span>
           </td>
           <td class="px-4 py-3 text-center">
             <button onclick="AdminModule.navigate('region-dashboard')" class="text-blue-600 hover:underline text-xs">상세</button>
@@ -1985,9 +1981,13 @@ const AdminModule = (() => {
   };
 
   const selectScheduleRegion = (regionId) => { _adminState.selectedRegion = regionId; schedulesPage().then(html => { document.getElementById('app').innerHTML = html; }); };
+  const readRatio = value => {
+    const ratio = Number.parseInt(value, 10);
+    return Number.isFinite(ratio) ? ratio : 70;
+  };
   const updateSeatPreview = () => {
     const cap = parseInt(document.getElementById('s-capacity')?.value)||38;
-    const ratio = parseInt(document.getElementById('s-online-ratio')?.value)||70;
+    const ratio = readRatio(document.getElementById('s-online-ratio')?.value);
     const onl = Math.round(cap * ratio / 100);
     const off = cap - onl;
     if(document.getElementById('sp-online')) document.getElementById('sp-online').textContent = onl;
@@ -2044,7 +2044,7 @@ const AdminModule = (() => {
     if (!timeVal || !_isValidTime(timeVal)) { Utils.toast('출발 시간을 올바른 형식(HH:mm)으로 입력하세요', 'error'); return; }
     const days = [...document.querySelectorAll('input[name="s-days"]:checked')].map(c=>c.value);
     const cap = parseInt(get('s-capacity'))||38;
-    const ratio = parseInt(get('s-online-ratio'))||70;
+    const ratio = readRatio(get('s-online-ratio'));
     if (ratio < 0 || ratio > 100) { Utils.toast('온라인 비율은 0~100 사이여야 합니다', 'error'); return; }
     const regionId = _editingScheduleRegion;
     const dayMapRev = { '월':'mon','화':'tue','수':'wed','목':'thu','금':'fri','토':'sat','일':'sun' };
@@ -2177,7 +2177,7 @@ const AdminModule = (() => {
   };
   const updateAutoSeats = () => {
     const { total, exclude, cap } = _autoSeats();
-    const ratio = Math.min(100, Math.max(0, parseInt(document.getElementById('auto-online-ratio')?.value) || 70));
+    const ratio = Math.min(100, Math.max(0, readRatio(document.getElementById('auto-online-ratio')?.value)));
     const onl = Math.ceil(cap * ratio / 100);
     const capEl = document.getElementById('auto-capacity'); if (capEl) capEl.value = cap;
     const sum = document.getElementById('auto-seat-summary');
@@ -2190,7 +2190,7 @@ const AdminModule = (() => {
     const maintenance = parseInt(document.getElementById('auto-maintenance')?.value) || 10;
     const vCountInput = parseInt(document.getElementById('auto-vehicle-count')?.value) || 2;
     const cap         = _autoSeats().cap; // 총 좌석 − 제외 좌석 (입력값)
-    const ratio       = parseInt(document.getElementById('auto-online-ratio')?.value) || 70;
+    const ratio       = readRatio(document.getElementById('auto-online-ratio')?.value);
 
     if (!first || !last) { Utils.toast('첫차와 막차 시간을 선택하세요', 'warning'); return; }
     const firstM = _toMinutes(first);
@@ -2331,7 +2331,7 @@ const AdminModule = (() => {
     const duration    = parseInt(document.getElementById('auto-duration')?.value) || 45;
     const maintenance = parseInt(document.getElementById('auto-maintenance')?.value) || 10;
     const cap         = _autoSeats().cap; // 총 좌석 − 제외 좌석 (입력값)
-    const ratio       = parseInt(document.getElementById('auto-online-ratio')?.value) || 70;
+    const ratio       = readRatio(document.getElementById('auto-online-ratio')?.value);
     const startDate   = document.getElementById('auto-start-date')?.value || '';
     const endDate     = document.getElementById('auto-end-date')?.value || '';
     const days        = [...document.querySelectorAll('input[name="auto-days"]:checked')].map(c => c.value);
@@ -2424,7 +2424,7 @@ const AdminModule = (() => {
     if (new Date(start) > new Date(end)) { Utils.toast('시작일이 종료일보다 늦을 수 없습니다', 'error'); return; }
 
     const cap   = parseInt(document.getElementById('rec-capacity')?.value) || 38;
-    const ratio = parseInt(document.getElementById('rec-ratio')?.value) || 70;
+    const ratio = readRatio(document.getElementById('rec-ratio')?.value);
     const days  = [...document.querySelectorAll('input[name="rec-days"]:checked')].map(c=>c.value);
 
     // 직접입력 vs 자동계산
@@ -2753,7 +2753,9 @@ const AdminModule = (() => {
                 <label class="block text-xs font-medium text-gray-700 mb-1">유형 코드</label>
                 <select id="f-type" class="w-full border rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
                   <option value="adult">adult (성인)</option>
-                  <option value="child">child (소아)</option>
+                  <option value="youth">youth (청소년)</option>
+                  <option value="child">child (어린이)</option>
+                  <option value="local">local (지역민)</option>
                   <option value="senior">senior (경로)</option>
                   <option value="group">group (단체)</option>
                   <option value="etc">etc (기타)</option>
@@ -3003,6 +3005,7 @@ const AdminModule = (() => {
   const editFare = async (regionId, idx) => {
     const fares = await _getFares(regionId);
     const f = fares[idx]; if (!f) return;
+    addFare(regionId); // 입력란 초기화 후 기존 유형과 적용일 복원
     _editingFareRegion = regionId; _editingFareIdx = idx;
     document.getElementById('fare-modal-title').textContent = '요금 수정';
     document.getElementById('f-label').value = f.label || '';
@@ -3013,11 +3016,6 @@ const AdminModule = (() => {
     document.getElementById('f-effective-to').value = f.effectiveTo || '';
     const ftype = document.getElementById('f-type'); if(ftype) ftype.value = f.type || 'adult';
     const fstatus = document.getElementById('f-status'); if(fstatus) fstatus.value = f.status || 'active';
-    addFare(regionId); // 안내 문구 갱신
-    document.getElementById('fare-modal-title').textContent = '요금 수정';
-    document.getElementById('f-label').value = f.label || '';
-    document.getElementById('f-price').value = f.price || 0;
-    document.getElementById('f-discount').value = f.discountPrice || '';
     // oldPrice + 원본 fareId를 hidden input에 보관
     let hiddenOld = document.getElementById('f-old-price');
     if (!hiddenOld) { hiddenOld = document.createElement('input'); hiddenOld.type='hidden'; hiddenOld.id='f-old-price'; document.getElementById('fare-modal').appendChild(hiddenOld); }
@@ -3034,6 +3032,7 @@ const AdminModule = (() => {
     const reason = get('f-reason').trim();
     if (!label) { Utils.toast('구분명을 입력하세요', 'error'); return; }
     if (!price) { Utils.toast('정가를 입력하세요', 'error'); return; }
+    if (!get('f-type')) { Utils.toast('요금 유형을 선택하세요', 'error'); return; }
     if (!reason) { Utils.toast('변경 사유를 입력하세요', 'error'); return; }
 
     const user = _ensureUser() || {};
@@ -3045,7 +3044,7 @@ const AdminModule = (() => {
 
     const newFare = {
       label,
-      type: get('f-type') || 'adult',
+      type: get('f-type'),
       price,
       discountPrice: parseInt(get('f-discount')) || null,
       effectiveFrom: get('f-effective') || new Date().toISOString().slice(0,10),
@@ -3315,19 +3314,21 @@ const AdminModule = (() => {
     }
   };
 
-    const seatsPage = async () => {
+  const seatsPage = async () => {
     _adminState.currentSection = 'seats';
     const user = _ensureUser() || {};
     const isSuper = user.role === 'super';
     // 지역관리자는 본인 지역만, 슈퍼는 전체
-    const allRegions = (window.REGIONS||[]).filter(r=>r.status==='active'||r.status==='open');
+    const response = await API.get('/api/regions');
+    if (!response.success || !Array.isArray(response.data)) return renderAdminLayout('seats', '<p>좌석 배분을 조회할 수 없습니다.</p>', '좌석 배분 관리');
+    const allRegions = response.data.filter(r => ['active','open'].includes(r.status));
     const regions = isSuper ? allRegions : allRegions.filter(r => r.id === user.regionId);
 
     const regionCards = regions.map(r => `
       <div class="bg-white rounded-xl shadow-sm p-5">
         <div class="flex justify-between items-center mb-4">
           <h3 class="font-semibold text-gray-800">${r.name}</h3>
-          <span class="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">총 40석 / 제외 2석 / 가능 38명</span>
+
         </div>
         <div class="space-y-3">
           <div>
@@ -3342,11 +3343,11 @@ const AdminModule = (() => {
           </div>
           <div class="flex gap-2 text-sm">
             <div class="flex-1 bg-blue-50 rounded-lg p-3 text-center">
-              <div class="font-bold text-blue-600" id="${r.id}-online-seats">${Math.ceil(38*r.onlineRatio/100)}</div>
+              <div class="font-bold text-blue-600" id="${r.id}-online-seats">${r.onlineRatio}%</div>
               <div class="text-xs text-gray-500">온라인</div>
             </div>
             <div class="flex-1 bg-green-50 rounded-lg p-3 text-center">
-              <div class="font-bold text-green-600" id="${r.id}-offline-seats">${38 - Math.ceil(38*r.onlineRatio/100)}</div>
+              <div class="font-bold text-green-600" id="${r.id}-offline-seats">${100 - r.onlineRatio}%</div>
               <div class="text-xs text-gray-500">현장</div>
             </div>
           </div>
@@ -3359,36 +3360,10 @@ const AdminModule = (() => {
       <div class="space-y-4">
         <div class="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm text-amber-800">
           <i class="fas fa-info-circle mr-2"></i>
-          좌석 배분 비율을 조정합니다. 운행 시작 전 자동으로 남은 현장 좌석을 온라인으로 전환할 수 있습니다.
+          적용하면 이 지역의 각 회차 정원에 맞춰 온라인·현장 좌석이 다시 배정됩니다.
         </div>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">${regionCards}</div>
 
-        <!-- 자동 전환 설정 -->
-        <div class="bg-white rounded-xl shadow-sm p-6">
-          <h2 class="font-semibold text-gray-800 mb-4">자동 좌석 전환 설정</h2>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div class="space-y-3">
-              <div class="flex items-center justify-between">
-                <label class="text-sm text-gray-700">출발 전 자동 전환 활성화</label>
-                <input type="checkbox" checked class="rounded text-blue-600 w-5 h-5 cursor-pointer">
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-gray-700 mb-1">전환 시점 (출발 몇 분 전)</label>
-                <input type="number" value="30" min="5" max="120"
-                  class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
-              </div>
-            </div>
-            <div class="space-y-3">
-              <div>
-                <label class="block text-xs font-medium text-gray-700 mb-1">좌석 잠금 시간 (분)</label>
-                <input type="number" value="${Settings.get('seatLockMinutes')||10}" min="5" max="30"
-                  oninput="Settings.set('seatLockMinutes', parseInt(this.value))"
-                  class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
-                <p class="text-xs text-gray-500 mt-1">결제 중 임시 좌석 예약 유지 시간</p>
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
     `;
     return renderAdminLayout('seats', content, '좌석 배분 관리');
@@ -3396,88 +3371,23 @@ const AdminModule = (() => {
 
   const updateSeatRatio = (regionId, value) => {
     const ratio = parseInt(value);
-    const cap = 38; // 항목2: 40석 - 운전자1 - 가이드1 = 38명
     const onlEl = document.getElementById(`${regionId}-online-val`);
     const onlSeats = document.getElementById(`${regionId}-online-seats`);
     const offSeats = document.getElementById(`${regionId}-offline-seats`);
     if (onlEl) onlEl.textContent = `${ratio}%`;
-    if (onlSeats) onlSeats.textContent = Math.ceil(cap*ratio/100);
-    if (offSeats) offSeats.textContent = cap - Math.ceil(cap*ratio/100);
+    if (onlSeats) onlSeats.textContent = ratio + '%';
+    if (offSeats) offSeats.textContent = (100 - ratio) + '%';
   };
   const saveSeatRatio = async (regionId) => {
     const slider = document.getElementById(`${regionId}-slider`);
-    const autoRelease = document.getElementById(`${regionId}-auto-release`);
-    const autoMin = document.getElementById(`${regionId}-auto-min`);
     if (!slider) return;
-    const online = parseInt(slider.value) || 70;
-    const value = {
-      online,
-      offline: 100 - online,
-      autoRelease: autoRelease?.checked || false,
-      autoReleaseMinutes: parseInt(autoMin?.value) || 30,
-    };
-    try {
-      const res = await API.put(`/api/settings/seatAllocation_${regionId}`, { value });
-      if (res.success) {
-        Utils.toast(`${regionId} 지역 좌석 배분이 저장되었습니다. (온라인 ${online}% / 현장 ${100-online}%)`, 'success');
-      } else {
-        Utils.toast('저장 실패: ' + (res.message || ''), 'error');
-      }
-    } catch(e) {
-      Utils.toast('저장 중 오류: ' + e.message, 'error');
-    }
+    const onlineRatio = Number(slider.value);
+    const res = await API.put('/api/regions/'+encodeURIComponent(regionId)+'/seat-allocation', {onlineRatio});
+    if (!res.success) return Utils.toast(Utils.escHtml(res.error || '좌석 배분을 저장하지 못했습니다.'), 'error');
+    Utils.toast(res.data.updatedSchedules+'개 회차에 적용했습니다. 온라인 '+res.data.onlineRatio+'% · 현장 '+res.data.offlineRatio+'%', 'success');
   };
 
   // ── 예약 데모 데이터 생성 ──────────────────────────────────
-  const _generateDemoReservations = () => {
-    const regions = [
-      { id:'tongyeong', name:'통영', count:120, fareBase:35000 },
-      { id:'buyeo',     name:'부여', count:80,  fareBase:30000 },
-      { id:'hapcheon',  name:'합천', count:45,  fareBase:28000 },
-    ];
-    const schedules = ['10:00','12:00','14:00','15:30','17:00'];
-    const statuses = ['confirmed','confirmed','confirmed','confirmed','checkedin','checkedin','pending','cancelled'];
-    const names = ['김민준','이서연','박지호','최하늘','정다은','강민서','윤재원','임수아','한도윤','오지수',
-                   '신현우','황예린','조성민','류나연','백준혁','전수빈','홍태양','문지아','안준서','장하은'];
-    const sources = ['네이버','카카오','인스타그램','블로그','지인소개','여행사','현수막QR'];
-    const res = [];
-    let seq = 1;
-    const today = new Date();
-
-    regions.forEach(reg => {
-      for (let i = 0; i < reg.count; i++) {
-        const daysAgo = Math.floor(Math.random() * 30);
-        const d = new Date(today);
-        d.setDate(d.getDate() - daysAgo);
-        const dateStr = d.toISOString().slice(0,10);
-        const pax = Math.floor(Math.random() * 5) + 1;
-        const adultCnt = Math.ceil(pax * 0.6);
-        const childCnt = pax - adultCnt;
-        const amount = adultCnt * reg.fareBase + childCnt * Math.round(reg.fareBase * 0.5);
-        const status = statuses[Math.floor(Math.random() * statuses.length)];
-        const seqStr = String(seq).padStart(4,'0');
-        res.push({
-          id: `AMK-${dateStr.replace(/-/g,'')}-${seqStr}`,
-          regionId: reg.id, regionName: reg.name,
-          name: names[Math.floor(Math.random()*names.length)],
-          date: dateStr,
-          schedule: schedules[Math.floor(Math.random()*schedules.length)],
-          totalPassengers: pax, adultCnt, childCnt,
-          totalAmount: amount,
-          status,
-          payMethod: Math.random() > 0.3 ? '카드' : '간편결제',
-          source: sources[Math.floor(Math.random()*sources.length)],
-          isRefunded: status === 'cancelled' && Math.random() > 0.3,
-        });
-        seq++;
-      }
-    });
-
-    // 날짜 내림차순 정렬
-    res.sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
-    return res;
-  };
-
   // ── 예약 관리 ──────────────────────────────────────────────
   // 필터링된 예약 목록을 테이블 행으로 변환
   const _renderReservationRows = (list) => {
@@ -3507,14 +3417,15 @@ const AdminModule = (() => {
     };
     const payColors = { paid:'bg-green-100 text-green-700', unpaid:'bg-red-100 text-red-700', pending:'bg-yellow-100 text-yellow-700', cancel_pending:'bg-orange-100 text-orange-700', refunded:'bg-gray-100 text-gray-600' };
     const payLabels = { paid:'결제완료', unpaid:'미결제', pending:'결제대기', cancel_pending:'환불대기', refunded:'환불' };
+    if (!list) return '<tr><td colspan="11" class="text-center py-8 text-red-600">예약 목록을 조회할 수 없습니다. 다시 검색해 주세요.</td></tr>';
     if (!list.length) return '<tr><td colspan="11" class="text-center py-8 text-gray-400"><i class="fas fa-search mr-2"></i>검색 결과가 없습니다.</td></tr>';
     return list.slice(0, 50).map(r => `
       <tr class="hover:bg-gray-50" id="res-row-${r.id}">
         <td class="px-3 py-2 text-xs font-mono text-blue-600 whitespace-nowrap">${r.id}</td>
         <td class="px-3 py-2 text-sm font-medium">
-          ${r.notes ? `<span title="${r.notes}" class="inline-flex items-center gap-0.5">
-            <span class="text-red-500 text-xs" title="${r.notes}">⚠️</span>${r.name}
-          </span>` : r.name}
+          ${r.notes ? `<span title="${Utils.escHtml(r.notes)}" class="inline-flex items-center gap-0.5">
+            <span class="text-red-500 text-xs" title="${Utils.escHtml(r.notes)}">⚠️</span>${Utils.escHtml(r.name)}
+          </span>` : Utils.escHtml(r.name)}
         </td>
         <td class="px-3 py-2 text-sm text-center">${r.regionName}</td>
         <td class="px-3 py-2 text-sm text-center whitespace-nowrap">${r.date}</td>
@@ -3528,7 +3439,7 @@ const AdminModule = (() => {
         <td class="px-3 py-2 text-center text-xs text-gray-500">${r.payMethod}</td>
         <td class="px-3 py-2 text-center">
           <span class="px-2 py-0.5 rounded-full text-xs font-medium ${payColors[r.paymentStatus]||'bg-gray-100 text-gray-600'}">
-            ${payLabels[r.paymentStatus]||r.paymentStatus||'결제완료'}
+            ${payLabels[r.paymentStatus]||Utils.escHtml(r.paymentStatus)||'확인 필요'}
           </span>
         </td>
         <td class="px-3 py-2 text-center">
@@ -3544,7 +3455,7 @@ const AdminModule = (() => {
               : ''}
             ${r.status === 'checkedin'
               ? `<button onclick="AdminModule.issueWristbandFromReservation('${r._dbId||r.id}','${r.id}')" class="text-xs bg-blue-50 text-blue-600 px-2 py-0.5 rounded">출력 내역</button><button onclick="AdminModule.undoReservationIssuance('${r.id}','${r._dbId||r.id}')" class="text-xs bg-yellow-50 text-yellow-800 px-2 py-0.5 rounded">발권 되돌리기</button>` : ''}
-            ${['confirmed','payment_done','pending'].includes(r.status)
+            ${['confirmed','payment_done','pending','payment_pending'].includes(r.status)
               ? `<button onclick="AdminModule.cancelReservation('${r.id}','${r._dbId||r.id}')" class="text-xs bg-red-50 text-red-500 px-2 py-0.5 rounded hover:bg-red-100">예약 취소</button>`
               : r.status==='checkedin' ? '' : `<span class="text-xs text-gray-500">${r.status==='boarded'?'탑승완료':r.isRefunded?'환불완료':r.paymentStatus==='cancel_pending'?'환불대기':'취소 · 환불상태 확인'}</span>`}
           </div>
@@ -3554,15 +3465,11 @@ const AdminModule = (() => {
   };
 
   // ── DB API 기반 예약 데이터 로드 ─────────────────────────────────
-  const _loadRealReservations = async (filters = {}) => {
+  const _loadRealReservations = async (filters = {}, page = 1) => {
     const REGION_NAMES = { tongyeong:'통영', buyeo:'부여', hapcheon:'합천' };
     try {
-      let url = '/api/reservations?limit=200';
-      if (filters.regionId) url += `&regionId=${filters.regionId}`;
-      if (filters.date) url += `&date=${filters.date}`;
-      if (filters.status) url += `&status=${filters.status}`;
-      if (filters.search) url += `&search=${encodeURIComponent(filters.search)}`;
-      const res = await API.get(url);
+      const params = new URLSearchParams({limit: '200', page: String(page), ...filters});
+      const res = await API.get('/api/reservations?' + params);
       if (res.success && res.data) {
         return res.data.map(r => ({
           id: r.reservationNo || r.id,
@@ -3570,13 +3477,10 @@ const AdminModule = (() => {
           regionName: REGION_NAMES[r.regionId] || r.regionId || '-',
           name: r.name || '-',
           date: r.date || '-',
-          schedule: (() => {
-            const sid = r.scheduleId || '';
-            const m = sid.match(/(\d{4})$/);
-            if (m) return m[1].slice(0,2)+':'+m[1].slice(2); // "1000" → "10:00"
-            return sid || '-';
-          })(),
+          schedule: r.scheduleTime || '회차 시간 확인 필요',
           totalPassengers: r.pax || 1,
+          paxDetail: r.paxDetail || [],
+          passengers: r.passengers || [],
           adultCnt: r.paxDetail?.find(p=>p.type==='adult')?.count || r.pax || 1,
           childCnt: r.paxDetail?.find(p=>p.type==='child')?.count || 0,
           totalAmount: r.totalPrice || 0,
@@ -3589,9 +3493,10 @@ const AdminModule = (() => {
           specialDiscountAmount:r.specialDiscountAmount|| 0,
           specialDiscountFamily:r.specialDiscountFamily|| 1,
           payMethod: r.paymentMethod || '온라인결제',
-          paymentStatus: r.paymentStatus || 'paid',
+          paymentStatus: r.paymentStatus || '',
           source: r.channel || '온라인',
-          status: r.status || 'confirmed',
+          status: r.status || 'unknown',
+          refundEstimate:r.refundEstimate,
           isRefunded: r.status === 'refunded' || r.paymentStatus === 'refunded',
           createdAt: r.createdAt || '',
           phone: r.phone || '',
@@ -3602,12 +3507,10 @@ const AdminModule = (() => {
         }));
       }
     } catch(e) { console.error('reservations load error:', e); }
-    // 폴백: 더미
-    return _generateDemoReservations();
+    return null;
   };
 
-  // 실제 필터링 실행 함수 (검색 버튼 onclick)
-  const filterReservations = async () => {
+  const readReservationFilters = () => {
     const user = _ensureUser() || { role: 'super', regionId: null };
     const filters = {};
     if (user.role === 'regional' && user.regionId) filters.regionId = user.regionId;
@@ -3615,41 +3518,55 @@ const AdminModule = (() => {
     const fDate   = document.getElementById('res-filter-date')?.value || '';
     const fStatus = document.getElementById('res-filter-status')?.value || '';
     const fKeyword= (document.getElementById('res-filter-keyword')?.value || '').trim();
-    if (fRegion) filters.regionId = fRegion;
+    if (fRegion && user.role !== 'regional') filters.regionId = fRegion;
     if (fDate) filters.date = fDate;
     if (fStatus) filters.status = fStatus;
     if (fKeyword) filters.search = fKeyword;
 
-    const tbody = document.getElementById('res-tbody');
-    if (tbody) tbody.innerHTML = '<tr><td colspan="10" class="text-center py-8 text-gray-400">검색 중...</td></tr>';
-
-    let pool = await _loadRealReservations(filters);
-
-    // 할인 필터 (클라이언트 사이드)
     const fDiscount = document.getElementById('res-filter-discount')?.value || '';
-    try { sessionStorage.setItem('amk-res-filter', JSON.stringify({region:fRegion,date:fDate,status:fStatus,keyword:fKeyword,discount:fDiscount})); } catch (e) {}
-    const UNIFORM = ['military','police','fire'];
-    if (fDiscount === 'group')      pool = pool.filter(r => r.groupDiscountRate > 0);
-    else if (fDiscount === 'special') pool = pool.filter(r => r.specialDiscountType);
-    else if (fDiscount === 'need_check') pool = pool.filter(r => UNIFORM.includes(r.specialDiscountType));
-    else if (fDiscount)             pool = pool.filter(r => r.specialDiscountType === fDiscount);
+    if (fDiscount) filters.discount = fDiscount;
+    if (!fDate) filters.range = 'recent';
+    try { sessionStorage.setItem('amk-res-filter', JSON.stringify({region:fRegion,date:fDate,status:fStatus,keyword:fKeyword,discount:fDiscount})); } catch {}
+    return filters;
+  };
 
-    const countEl = document.getElementById('res-result-count');
-    if (countEl) countEl.textContent = `검색 결과 ${pool.length}건`;
+  const loadReservationSummary = async filters => {
+    const res = await API.get('/api/reservations/summary?' + new URLSearchParams(filters));
+    return res?.success ? res.data : null;
+  };
+
+  const reservationCards = (data, filters) => {
+    if (!data) return '<p class="text-red-600">예약 집계를 조회할 수 없습니다.</p>';
+    const period = filters.date ? '선택한 탑승일' : '최근 30일 접수 · 한국시간';
+    return [
+      statCard('fas fa-ticket-alt','전체 예약', data.count.toLocaleString()+'건',period,'blue'),
+      statCard('fas fa-won-sign','결제 확인 매출','₩'+data.revenue.toLocaleString(),'시험·취소 제외','green'),
+      statCard('fas fa-calendar-day','오늘 접수', data.todayCount.toLocaleString()+'건','한국시간 기준','purple'),
+      statCard('fas fa-times-circle','취소 건수', data.cancelCount.toLocaleString()+'건','시험 예약 '+data.testCount.toLocaleString()+'건','red'),
+    ].join('');
+  };
+
+  let reservationSearch = 0;
+  const filterReservations = async () => {
+    const request = ++reservationSearch;
+    const filters = readReservationFilters();
+    const tbody = document.getElementById('res-tbody');
+    if (tbody) tbody.innerHTML = '<tr><td colspan="11" class="text-center py-8">조회 중…</td></tr>';
+    const [pool, summary] = await Promise.all([_loadRealReservations(filters), loadReservationSummary(filters)]);
+    if (request !== reservationSearch || tbody !== document.getElementById('res-tbody')) return;
+    const count = document.getElementById('res-result-count');
+    if (count) count.textContent = summary ? '검색 결과 '+summary.count+'건 (최대 50건 표시)' : '집계 확인 필요';
+    const cards = document.getElementById('res-summary');
+    if (cards) cards.innerHTML = reservationCards(summary, filters);
     if (tbody) tbody.innerHTML = _renderReservationRows(pool);
   };
 
   const reservationsPage = async () => {
     _adminState.currentSection = 'reservations';
     const user = _ensureUser() || { role: 'super', regionId: null };
-    const filters = {};
+    const filters = {range: 'recent'};
     if (user.role === 'regional' && user.regionId) filters.regionId = user.regionId;
-    const reservations = await _loadRealReservations(filters);
-
-    // 통계 카드용 집계
-    const totalRevenue  = reservations.filter(r=>r.status!=='cancelled').reduce((s,r)=>s+r.totalAmount,0);
-    const todayRes      = reservations.filter(r=>r.date===new Date().toISOString().slice(0,10));
-    const cancelCount   = reservations.filter(r=>r.status==='cancelled').length;
+    const [reservations, summary] = await Promise.all([_loadRealReservations(filters), loadReservationSummary(filters)]);
 
     // 지역 옵션: super는 전체, regional은 자기 지역만
     const regionOpts = user.role === 'regional' && user.regionId
@@ -3661,13 +3578,7 @@ const AdminModule = (() => {
 
     const content = `
       <div class="space-y-4">
-        <!-- 통계 요약 카드 -->
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          ${statCard('fas fa-ticket-alt', '전체 예약', `${reservations.length.toLocaleString()}건`, '최근 30일', 'blue')}
-          ${statCard('fas fa-won-sign', '총 매출', '₩'+totalRevenue.toLocaleString(), '취소 제외', 'green')}
-          ${statCard('fas fa-calendar-day', '오늘 예약', `${todayRes.length}건`, new Date().toLocaleDateString('ko-KR'), 'purple')}
-          ${statCard('fas fa-times-circle', '취소 건수', `${cancelCount}건`, `취소율 ${Math.round(cancelCount/reservations.length*100)}%`, 'red')}
-        </div>
+        <div id="res-summary" class="grid grid-cols-2 lg:grid-cols-4 gap-3">${reservationCards(summary, filters)}</div>
 
         <!-- 필터 -->
         <div class="bg-white rounded-xl shadow-sm p-4">
@@ -3734,7 +3645,7 @@ const AdminModule = (() => {
 
         <div class="bg-white rounded-xl shadow-sm overflow-hidden">
           <div class="px-4 py-3 border-b flex items-center justify-between">
-            <span id="res-result-count" class="text-sm font-medium text-gray-700">총 ${reservations.length}건 (최대 50건 표시)</span>
+            <span id="res-result-count" class="text-sm font-medium text-gray-700">${summary ? '총 '+summary.count+'건 (최대 50건 표시)' : '집계 확인 필요'}</span>
             <span class="text-xs text-gray-400">${user.role === 'regional' ? `${({tongyeong:'통영',buyeo:'부여',hapcheon:'합천'}[user.regionId]||'')} 지역 데이터` : '전체 지역 데이터'}</span>
           </div>
           <div class="overflow-x-auto">
@@ -3777,8 +3688,8 @@ const AdminModule = (() => {
   };
 
   const viewReservation = async (id) => {
-    const allRes = await _loadRealReservations();
-    const r = allRes.find(x => x.id === id);
+    const allRes = await _loadRealReservations({search: id});
+    const r = allRes?.find(x => x.id === id);
     if (!r) { Utils.toast('예약 정보를 찾을 수 없습니다.', 'error'); return; }
     const statusLabels = { confirmed:'✅ 예약확정', cancelled:'❌ 취소', pending:'⏳ 대기', checkedin:'🎫 발권완료', boarded:'🚌 탑승완료', refunded:'💰 환불완료' };
     // 특이사항 — notes 필드에서 실제 데이터 파싱
@@ -3805,6 +3716,8 @@ const AdminModule = (() => {
         if (dbRes.success) passengersList = dbRes.data.passengers || [];
       } catch(e) {}
     }
+    const passengerTypes = (r.paxDetail || []).flatMap(line =>
+      Array(Math.max(0, Math.min(500, parseInt(line.count) || 0))).fill(line.type));
     const passengersHtml = passengersList.length > 0
       ? `<div style="margin-top:10px;border-top:1px solid #e2e8f0;padding-top:10px;">
           <div style="font-size:11px;font-weight:700;color:#6b7280;margin-bottom:6px;">
@@ -3815,7 +3728,8 @@ const AdminModule = (() => {
               <div style="display:flex;align-items:center;justify-content:space-between;background:#f8fafc;border-radius:8px;padding:5px 8px;">
                 <div style="display:flex;align-items:center;gap:6px;">
                   <span style="width:18px;height:18px;background:#3b82f6;color:white;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:10px;">${i+1}</span>
-                  <span style="font-weight:600;color:#111827;font-size:12px;">${p.name||'미입력'}</span>
+                  <span style="font-weight:600;color:#111827;font-size:12px;">${Utils.escHtml(p.name||'미입력')}</span>
+                  <span style="font-size:11px;color:#475569;">${Utils.fareLabel(passengerTypes[i] || p.type)}${p.specialApplied ? ' · 특별할인' : ''}</span>
                 </div>
                 <span style="color:#9ca3af;font-size:11px;">${p.birth||''} ${p.gender==='M'?'남':p.gender==='F'?'여':''}</span>
               </div>`).join('')}
@@ -3843,8 +3757,8 @@ const AdminModule = (() => {
           <span>${
             (() => {
               const pd = r.paxDetail || [];
-              if (pd.length > 0) return pd.map(p=>{const l=p.type==='adult'?'성인':p.type==='child'?'소아':p.type==='infant'?'유아':p.type==='senior'?'경로':p.type; return l+' '+p.count+'명';}).join(' / ');
-              return '성인 '+(r.adultCnt||r.pax||1)+'명'+(r.childCnt?' / 소아 '+r.childCnt+'명':'');
+              const summary = pd.map(p => Utils.fareLabel(p.type)+' '+p.count+'명').join(' / ');
+              return '총 '+r.totalPassengers+'명'+(summary ? ' · '+summary : '');
             })()
           }</span>
         </div>
@@ -3863,14 +3777,14 @@ const AdminModule = (() => {
             </div>` : ''}
             ${r.specialDiscountType ? `
             <div style="display:flex;justify-content:space-between;font-size:12px;color:#1d4ed8;margin-bottom:4px;">
-              <span>특별할인 (${{ military:'🪖 군인', police:'👮 경찰', fire:'🚒 소방공무원', local:'🏠 지역민', senior:'👴 노인(65세+)', disabled:'♿ 장애인', veteran:'🎖️ 국가유공자', multi_child:'👨‍👩‍👧‍👦 다자녀가정' }[r.specialDiscountType]||r.specialDiscountType} ${r.specialDiscountRate||10}%${ ['military','police','fire'].includes(r.specialDiscountType) ? ' / 직계가족 포함 전원' : ' / 본인 1명' })</span>
+              <span>특별할인 (${{'sd-military':'군인','sd-police':'경찰·소방','sd-multi-child':'다자녀',military:'군인',police:'경찰',fire:'소방공무원',local:'지역민',senior:'경로',disabled:'장애인',veteran:'국가유공자',multi_child:'다자녀가정'}[r.specialDiscountType]||Utils.escHtml(r.specialDiscountType)}${r.specialDiscountRate ? ' '+r.specialDiscountRate+'%' : ''} / 적용 ${r.specialDiscountFamily}명)</span>
               <span style="font-weight:700;">-₩${(r.specialDiscountAmount||0).toLocaleString()}</span>
             </div>
-            ${['military','police','fire'].includes(r.specialDiscountType) ? `
+            ${['military','police','fire','sd-military','sd-police','sd-fire'].includes(r.specialDiscountType) ? `
             <div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:8px 10px;font-size:11px;color:#92400e;margin-top:4px;">
               <div style="font-weight:700;margin-bottom:3px;">⚠️ 현장 서류확인 필수</div>
               <div>· 공무원 신분증 (군인증/경찰증/소방관증)</div>
-              <div>· 주민등록등본 또는 가족관계증명서</div>
+              ${r.specialDiscountFamily>1 ? '<div>· 주민등록등본 또는 가족관계증명서</div>' : ''}
               <div style="margin-top:4px;font-weight:700;color:#78350f;">미제출 시 할인 취소 → 차액 현장 결제</div>
               ${r.specialDiscountId ? `<div style="margin-top:3px;color:#6b7280;">신고번호: ${r.specialDiscountId}</div>` : ''}
             </div>` : ''}
@@ -3889,6 +3803,7 @@ const AdminModule = (() => {
           </span>
         </div>
         ${passengersHtml}
+        ${r.refundEstimate?`<div class="p-3 bg-blue-50 text-sm">${Utils.escHtml(Refund.describe(r.refundEstimate))}</div>`:''}
         <div style="margin-top:10px;padding:10px;background:#f8fafc;font-size:12px;"><b>예약 알림 발송</b>${notificationHtml}</div>
         <div style="margin-top:10px;padding-top:8px;border-top:1px solid #e2e8f0;display:flex;gap:8px;">
           ${['confirmed','payment_done','checkedin'].includes(r.status) ? `<button onclick="AdminModule.issueWristbandFromReservation('${r._dbId}','${r.id}')"
@@ -3921,7 +3836,7 @@ const AdminModule = (() => {
     if (!result.success) { Utils.toast(escape(result.error || '예약 확인에 실패했습니다.'), 'error'); return; }
     const r = result.data;
     if (undo && r.status !== 'checkedin') { Utils.toast('발권완료 예약만 되돌릴 수 있습니다. 이미 취소한 예약은 별도 확인이 필요합니다.', 'warning'); return; }
-    if (!undo && !['confirmed','payment_done','pending'].includes(r.status)) { Utils.toast('발권 실수는 발권 되돌리기를 사용해 주세요. 예약취소와는 별도입니다.', 'warning'); return; }
+    if (!undo && !['confirmed','payment_done','pending','payment_pending'].includes(r.status)) { Utils.toast('발권 실수는 발권 되돌리기를 사용해 주세요. 예약취소와는 별도입니다.', 'warning'); return; }
     const title = undo ? '발권 되돌리기' : '예약 취소';
     const explanation = undo
       ? '예약·결제·좌석은 유지하고 발권만 해제합니다. 이미 나온 팔찌는 회수·폐기해야 합니다.'
@@ -3957,12 +3872,15 @@ const AdminModule = (() => {
   const cancelReservation = (id, dbId) => _reservationAction(id, dbId, 'cancel');
   const undoReservationIssuance = (id, dbId) => _reservationAction(id, dbId, 'undo');
 
-  const exportReservations = () => {
-    const user = _ensureUser() || { role: 'super', regionId: null };
-    const allRes = _loadRealReservations();
-    const pool = (user.role === 'regional' && user.regionId)
-      ? allRes.filter(r => r.regionId === user.regionId)
-      : allRes;
+  const exportReservations = async () => {
+    const filters = readReservationFilters();
+    const pool = [];
+    for (let page = 1; ; page++) {
+      const result = await _loadRealReservations(filters, page);
+      if (!result) return Utils.toast('예약 조회에 실패했습니다. 다시 시도해 주세요.', 'error');
+      pool.push(...result);
+      if (result.length < 200) break;
+    }
     const rows = [
       ['예약번호','예약자','지역','날짜','회차','성인','소아','총인원','금액','결제수단','상태','유입경로'],
       ...pool.map(r=>[r.id,r.name,r.regionName,r.date,r.schedule,r.adultCnt,r.childCnt,r.totalPassengers,r.totalAmount,r.payMethod,r.status,r.source]),
@@ -4938,7 +4856,9 @@ const AdminModule = (() => {
   // ── 약관/환불정책 관리 ─────────────────────────────────────
   const termsPage = async () => {
     _adminState.currentSection = 'terms';
-    const terms = Settings.get('terms') || {};
+    const response = await API.get('/api/settings/terms');
+    const terms = response?.data || {};
+    const canPublish = response?.success && _ensureUser()?.role === 'super';
 
     const tabItems = [
       { id: 'refundPolicy', label: '환불 정책' },
@@ -4951,7 +4871,7 @@ const AdminModule = (() => {
       <div class="space-y-4">
         <div class="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 text-sm text-blue-800">
           <i class="fas fa-edit mr-2"></i>
-          <strong>관리자 직접 편집 가능:</strong> 아래 내용은 고객 화면에 즉시 반영됩니다. 버전 이력이 자동 저장됩니다.
+          ${!response.success ? '서버 약관을 조회할 수 없습니다.' : canPublish ? '저장하면 고객 화면에 게시됩니다.' : '본사에서 게시한 약관입니다.'}
         </div>
 
         <div class="bg-white rounded-xl shadow-sm p-6">
@@ -4969,19 +4889,16 @@ const AdminModule = (() => {
             <div id="terms-panel-${t.id}" class="terms-panel hidden">
               <div class="flex justify-between items-center mb-2">
                 <label class="text-sm font-medium text-gray-700">${t.label}</label>
-                <div class="flex items-center gap-2 text-xs text-gray-500">
-                  <i class="fas fa-history"></i> 최근 수정: 2025-05-01
-                  <button class="text-blue-600 hover:underline">이력 보기</button>
-                </div>
+
               </div>
-              <textarea id="terms-${t.id}" rows="15" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none resize-none font-mono">${terms[t.id] || getDefaultTerms(t.id)}</textarea>
+              <textarea id="terms-${t.id}" ${canPublish ? '' : 'readonly'} rows="15" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none resize-none font-mono">${Utils.escHtml(terms[t.id] || '')}</textarea>
             </div>
           `).join('')}
 
           <div class="flex gap-2 mt-4">
-            <button onclick="AdminModule.saveTerms()" class="bg-blue-600 text-white px-6 py-2 rounded-lg text-sm hover:bg-blue-700">
-              <i class="fas fa-save mr-1"></i> 저장 및 즉시 반영
-            </button>
+            ${canPublish ? `<button onclick="AdminModule.saveTerms()" class="bg-blue-600 text-white px-6 py-2 rounded-lg text-sm hover:bg-blue-700">
+              <i class="fas fa-save mr-1"></i> 저장 및 게시
+            </button>` : ''}
             <button onclick="AdminModule.previewTerms()" class="border border-gray-300 text-gray-700 px-6 py-2 rounded-lg text-sm hover:bg-gray-50">
               <i class="fas fa-eye mr-1"></i> 미리보기
             </button>
@@ -5003,26 +4920,30 @@ const AdminModule = (() => {
     if(tab) { tab.classList.add('bg-blue-600','text-white'); tab.classList.remove('bg-gray-100','text-gray-600'); }
   };
 
-  const getDefaultTerms = (id) => {
-    const defaults = {
-      refundPolicy: `【환불 규정】\n\n▶ 출발 7일 전 취소: 전액 환불\n▶ 출발 3~6일 전: 결제금액의 20% 위약금\n▶ 출발 1~2일 전: 결제금액의 30% 위약금\n▶ 출발 당일: 환불 불가\n▶ 천재지변·운항불가: 전액 환불\n\n현장 구매 티켓은 현장에서만 환불 처리됩니다.`,
-      safetyRules: `【안전 수칙】\n\n1. 탑승 전 안전벨트를 반드시 착용하세요.\n2. 투어 중 창문 밖으로 손이나 머리를 내밀지 마세요.\n3. 음식물 반입 및 흡연은 금지됩니다.\n4. 임산부, 심장·고혈압 환자는 탑승 전 직원에게 문의하세요.`,
-      privacyPolicy: `【개인정보처리방침】\n\n수집 항목: 성명, 연락처, 이메일\n수집 목적: 예약 및 탑승 확인\n보유 기간: 3년 (관련 법령에 따름)\n제3자 제공: 없음 (법령 근거 시 예외)`,
-      serviceTerms: `【서비스 이용약관】\n\n제1조 (목적)\n이 약관은 아쿠아모빌리티코리아가 제공하는 수륙양용투어 온라인 예약 서비스 이용에 관한 기본 사항을 규정합니다.\n\n제2조 (이용자 의무)\n이용자는 본인의 예약 정보를 정확히 입력해야 하며, 부정 예약 시 예약이 취소될 수 있습니다.`,
-    };
-    return defaults[id] || '';
+  const saveTerms = async () => {
+    if (_ensureUser()?.role !== 'super') return;
+    const res = await API.get('/api/settings/terms');
+    if (!res.success) return Utils.toast('현재 약관을 확인할 수 없습니다.', 'error');
+    const terms = {...res.data};
+    for (const id of ['refundPolicy','safetyRules','privacyPolicy','serviceTerms']) {
+      const field = document.getElementById('terms-'+id);
+      if (!field) return;
+      if (field.value === field.defaultValue) continue;
+      if (field.defaultValue !== (terms[id] || '')) return Utils.toast('다른 관리자가 수정했습니다. 새로고침 후 다시 수정해 주세요.', 'warning');
+      terms[id] = field.value;
+    }
+    const saved = await API.put('/api/settings/terms', {value:terms});
+    if (!saved.success) return Utils.toast('약관을 저장하지 못했습니다.', 'error');
+    for (const id of ['refundPolicy','safetyRules','privacyPolicy','serviceTerms']) {
+      const field = document.getElementById('terms-'+id);
+      if (field) field.defaultValue = field.value = terms[id] || '';
+    }
+    Utils.toast('약관을 서버에 게시했습니다.', 'success');
   };
-
-  const saveTerms = () => {
-    const terms = {};
-    ['refundPolicy','safetyRules','privacyPolicy','serviceTerms'].forEach(id => {
-      const el = document.getElementById(`terms-${id}`);
-      if(el) terms[id] = el.value;
-    });
-    Settings.set('terms', terms);
-    Utils.toast('약관이 저장되어 즉시 반영됩니다.', 'success');
+  const previewTerms = () => {
+    const field = document.querySelector('.terms-panel:not(.hidden) textarea');
+    if (field) Utils.modal('<div class="modal-body whitespace-pre-line">'+Utils.escHtml(field.value || '등록된 내용이 없습니다.')+'</div>');
   };
-  const previewTerms = () => Utils.toast('약관 미리보기 창 열기 (구현 중)', 'info');
 
   // ── SEO 관리 ───────────────────────────────────────────────
   // ── SMS 발송 관리 ────────────────────────────────────────
@@ -6273,8 +6194,8 @@ const AdminModule = (() => {
       name, code,
       location: get('reg-location'),
       customerService: get('reg-phone'),
-      onlineRatio: parseInt(get('reg-online-ratio'))||70,
-      offlineRatio: 100 - (parseInt(get('reg-online-ratio'))||70),
+      onlineRatio: readRatio(get('reg-online-ratio')),
+      offlineRatio: 100 - (readRatio(get('reg-online-ratio'))),
       company: { name: get('reg-company-name'), bizNo: get('reg-biz-no'), representative: get('reg-rep'), bankAccount: get('reg-bank') },
       pgMerchant: { pgName: get('reg-pg-name'), merchantId: get('reg-merchant-id'), testMode: true },
       status: 'preparing',
@@ -7933,7 +7854,7 @@ const backupPage = async () => {
   // 승선명단 (날짜·회차별 탑승자 전체) — 조회 / 인쇄 / CSV
   // ═══════════════════════════════════════════════════════
   const _mfEsc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const _mfType = (t) => ({adult:'성인', teen:'청소년', youth:'청소년', child:'소아', senior:'경로', elder:'경로'}[t] || t || '');
+  const _mfType = (t) => ({adult:'성인', teen:'청소년', youth:'청소년', child:'소아', senior:'경로', elder:'경로',local:'지역민',group:'단체'}[t] || t || '');
   const _mfSd = (r) => {
     const id = r.specialDiscountType || r.specialDiscountId || '';
     return ({'sd-military':'군인','sd-police':'경찰·소방','sd-multi-child':'다자녀'}[id]) || (id ? id : '');
@@ -7955,7 +7876,7 @@ const backupPage = async () => {
           reservationNo: r.reservationNo || r.reservation_no || '', time: (st.scheduleMap || {})[r.scheduleId || r.schedule_id] || '',
           seq: i + 1, total: n, name: p.name || (n === 1 ? (r.name || '') : ''),
           phone: r.phone || '', birth: p.birth || '', gender: p.gender === 'M' ? '남' : p.gender === 'F' ? '여' : (p.gender || ''),
-          nationality: p.nationality || '', type: _mfType(types[i] || p.type || ''), discount: _mfSd(r),
+          nationality: p.nationality || '', type: _mfType(types[i] || p.type || ''), discount: p.specialApplied === false ? '' : _mfSd(r),
           test: r.paymentStatus === 'test' || r.isTest ? '시험' : '', notes: i === 0 ? (r.notes || '') : ''
         });
       }

@@ -4,23 +4,6 @@
 
 const PaymentModule = {
 
-  // ── 스케줄 시간 추출 헬퍼 (24시간제) ──────────────────────
-  // scheduleId에서 실제 시간 추출 (localStorage 저장 스케줄 우선)
-  _getScheduleTime: (scheduleId, regionId) => {
-    if (!scheduleId) return '-';
-    // localStorage에 저장된 스케줄 데이터에서 검색
-    try {
-      const allSch = JSON.parse(localStorage.getItem('amk_settings') || '{}').schedules || {};
-      const regionSch = allSch[regionId] || [];
-      const found = regionSch.find(s => s.id === scheduleId);
-      if (found?.time) return found.time;
-      // ID 패턴에서 추출: 예) tongyeong-0900 → 09:00
-      const match = scheduleId.match(/[-_](\d{4})$/);
-      if (match) { const t = match[1]; return `${t.slice(0,2)}:${t.slice(2,4)}`; }
-    } catch(e) {}
-    return '-';
-  },
-
   // ── 결제 페이지 ────────────────────────────────────────────
   page: async () => {
     const cart = Store.get('cart');
@@ -28,12 +11,24 @@ const PaymentModule = {
     const regRes = await API.get(`/api/regions/${cart.regionId}`);
     if (!regRes.success || !BookingState.canBook(regRes.data)) { Utils.toast('현재 예약 접수가 불가능하거나 운영 상태를 확인할 수 없습니다.', 'warning'); Router.go('/reservation'); return ''; }
     const region = regRes.data;
+    const seller = Utils.escHtml(Utils.sellerName(region));
+    const departure = region.schedules?.find(s => s.id === cart.scheduleId)?.time || cart.scheduleTime;
+    const terms = await CustomerPages._fetchTerms();
+    if ((cart.refundTermsText || '') !== (terms.refundPolicy || '')) {
+      Utils.toast('환불규정이 변경되었습니다. 예약 정보에서 다시 확인해 주세요.', 'warning');
+      PaymentModule.editReservation();
+      return '';
+    }
     setTimeout(() => Navbar.init(), 100);
     return `
 ${Navbar.render()}
 ${BookingState.testBanner()}
 <div style="padding-top:64px" class="min-h-screen bg-gray-50">
 <div class="max-w-5xl mx-auto px-4 py-8">
+  <button type="button" onclick="PaymentModule.editReservation()"
+    class="mb-4 inline-flex items-center gap-2 rounded-xl border border-cyan-700 bg-white px-4 py-3 text-sm font-bold text-cyan-800 hover:bg-cyan-50">
+    <i class="fas fa-arrow-left" aria-hidden="true"></i> 이전 단계 · 예약 정보 수정
+  </button>
   <!-- 진행 단계 -->
   <div class="bg-white rounded-2xl p-4 mb-6 shadow-sm">
     <div class="progress-steps justify-center">
@@ -57,18 +52,16 @@ ${BookingState.testBanner()}
           <div class="w-10 h-10 bg-cyan-100 rounded-xl flex items-center justify-center text-xl">🏢</div>
           <div>
             <div class="text-xs text-cyan-600 font-bold">실제 판매자</div>
-            <div class="font-black text-navy-800 text-lg">${region.company?.name || '운영법인'}</div>
+            <div class="font-black text-navy-800 text-lg">${seller}</div>
           </div>
         </div>
         <div class="grid grid-cols-2 gap-2 text-sm">
           <div><span class="text-gray-500">PG 상점ID</span><br><code class="bg-white px-2 py-0.5 rounded text-xs font-mono text-navy-800">${region.pgMerchant?.merchantId || '-'}</code></div>
           <div><span class="text-gray-500">PG사</span><br><span class="font-medium">${region.pgMerchant?.pgName || '-'} <span class="badge badge-yellow text-xs">테스트모드</span></span></div>
-          <div><span class="text-gray-500">환불 주체</span><br><span class="font-medium">${region.company?.name || '-'}</span></div>
-          <div><span class="text-gray-500">정산 계좌</span><br><span class="text-xs font-medium">${region.company?.bankAccount || '-'}</span></div>
+          <div><span class="text-gray-500">사업자등록번호</span><br><span class="font-medium">${Utils.escHtml(region.company?.bizNo || '확인 필요')}</span></div>
+          <div><span class="text-gray-500">예약·환불 문의</span><br><span class="font-medium">${Utils.escHtml([region.contactName, region.contactPhone].filter(Boolean).join(' ') || '운영사 문의')}</span></div>
         </div>
-        <div class="mt-3 text-xs text-cyan-700 bg-cyan-50 rounded-lg p-2">
-          <i class="fas fa-info-circle mr-1"></i> 결제금은 아쿠아모빌리티코리아 본사가 아닌 <strong>${region.company?.name || '해당 지역 운영법인'}</strong>으로 직접 정산됩니다.
-        </div>
+        ${BookingState.testMode ? '<p class="mt-3 text-sm text-cyan-700">시험 예약에서는 결제금이 청구되지 않습니다.</p>' : ''}
       </div>
 
       <!-- 예약 정보 -->
@@ -78,10 +71,10 @@ ${BookingState.testBanner()}
           <tr class="border-b border-gray-100"><td class="py-2.5 text-gray-500 w-28">상품명</td><td class="py-2.5 font-medium">${region.name} 수륙양용 시티투어 탑승권</td></tr>
           <tr class="border-b border-gray-100"><td class="py-2.5 text-gray-500">예약지역</td><td class="py-2.5 font-medium">${region.location || region.name}</td></tr>
           <tr class="border-b border-gray-100"><td class="py-2.5 text-gray-500">탑승일자</td><td class="py-2.5 font-bold">${Utils.dateKo(cart.date)}</td></tr>
-          <tr class="border-b border-gray-100"><td class="py-2.5 text-gray-500">탑승시간</td><td class="py-2.5 font-bold">${PaymentModule._getScheduleTime(cart.scheduleId, cart.regionId)}</td></tr>
-          <tr class="border-b border-gray-100"><td class="py-2.5 text-gray-500">탑승인원</td><td class="py-2.5">${cart.paxList?.join(', ') || cart.pax+'명'}</td></tr>
+          <tr class="border-b border-gray-100"><td class="py-2.5 text-gray-500">탑승시간</td><td class="py-2.5 font-bold">${Utils.escHtml(departure || '회차 시간 확인 필요')}</td></tr>
+          <tr class="border-b border-gray-100"><td class="py-2.5 text-gray-500">탑승인원</td><td class="py-2.5">${Utils.escHtml(cart.paxList?.join(', ') || cart.pax+'명')}</td></tr>
           <tr class="border-b border-gray-100"><td class="py-2.5 text-gray-500">탑승장</td><td class="py-2.5 text-xs">${region.boardingPlace}</td></tr>
-          <tr class="border-b border-gray-100"><td class="py-2.5 text-gray-500">예약자</td><td class="py-2.5">${cart.name} / ${Utils.maskPhone(cart.phone)}</td></tr>
+          <tr class="border-b border-gray-100"><td class="py-2.5 text-gray-500">예약자</td><td class="py-2.5">${Utils.escHtml(cart.name)} / ${Utils.escHtml(Utils.maskPhone(cart.phone))}</td></tr>
           <tr><td class="py-2.5 text-gray-500">예약문의</td><td class="py-2.5 text-cyan-600 font-bold">${(region.contactName && region.contactPhone) ? region.contactName + ' ' + region.contactPhone : '-'}</td></tr>
         </table>
       </div>
@@ -116,10 +109,10 @@ ${BookingState.testBanner()}
         <div id="pm-detail-wired" class="hidden bg-green-50 rounded-xl p-4 text-sm text-green-800">
           <div class="font-bold mb-2">📋 무통장입금 계좌</div>
           <div class="bg-white rounded-lg p-3 font-mono text-sm">
-            <div class="font-bold text-navy-800">${region.company?.bankAccount || '계좌정보 없음'}</div>
-            <div class="text-gray-500 text-xs mt-1">예금주: ${region.company?.name || '-'}</div>
+            <div class="font-bold text-navy-800">${BookingState.testMode ? '시험 예약 · 입금 없음' : Utils.escHtml(region.company?.bankAccount || '계좌정보 확인 필요')}</div>
+            <div class="text-gray-500 text-xs mt-1">예금주: ${seller}</div>
           </div>
-          <p class="text-xs mt-2">⚠️ 본사 계좌가 아닌 <strong>${region.company?.name}</strong> 계좌로 입금하세요.</p>
+          <p class="text-xs mt-2">시험 예약 시 입금하지 마세요.</p>
         </div>
         <div id="pm-detail-transfer" class="hidden bg-teal-50 rounded-xl p-4 text-sm text-teal-800">
           <div class="font-bold mb-1">🏦 실시간 계좌이체</div>
@@ -138,21 +131,28 @@ ${BookingState.testBanner()}
     <div>
       <div class="summary-box sticky top-20">
         <div class="text-white/60 text-sm mb-1">결제 금액</div>
+        ${cart.specialDiscountAmount > 0 ? `<div class="summary-row mb-2">
+          <span>특별할인 · ${Number.isInteger(cart.specialPassengerIndex) ? (cart.specialPassengerIndex+1)+'번 탑승자' : cart.specialDiscountFamily+'명'}</span>
+          <span>−${Utils.money(cart.specialDiscountAmount)}</span></div>` : ''}
         <div class="summary-total text-4xl mb-6">${Utils.money(cart.total)}</div>
         <div class="space-y-2 text-sm mb-4">
           <div class="summary-row"><span class="text-white/70">지역</span><span class="text-white font-bold">${region.name}</span></div>
           <div class="summary-row"><span class="text-white/70">탑승일</span><span class="text-white font-bold">${Utils.dateKo(cart.date)}</span></div>
           <div class="summary-row"><span class="text-white/70">인원</span><span class="text-white font-bold">${cart.pax}명</span></div>
-          <div class="summary-row"><span class="text-white/70">매출 귀속</span><span class="text-cyan-400 text-xs font-bold">${region.company?.name}</span></div>
+          <div class="summary-row"><span class="text-white/70">판매자</span><span class="text-cyan-400 text-xs font-bold">${seller}</span></div>
         </div>
         <button onclick="PaymentModule.processPayment('${cart.regionId}')" class="btn-ocean btn-xl mb-3">
           <i class="fas fa-lock mr-2"></i>${Utils.money(cart.total)} 결제하기
+        </button>
+        <button type="button" onclick="PaymentModule.editReservation()"
+          class="w-full mb-3 px-3 py-3 rounded-xl border border-white/40 text-white text-sm font-semibold hover:bg-white/10">
+          <i class="fas fa-arrow-left mr-1" aria-hidden="true"></i> 이전 단계 · 예약 정보 수정
         </button>
         <div class="text-center text-xs text-white/40">
           <i class="fas fa-shield-alt mr-1"></i> SSL 보안 결제${region.pgMerchant?.merchantId ? ' | ' + region.pgMerchant.merchantId : ''}
         </div>
         <div class="mt-4 pt-4 border-t border-white/10 text-xs text-white/40 leading-relaxed">
-          결제 클릭 시 위의 예약 정보 및 환불규정에 동의하는 것으로 간주합니다.<br>
+          <strong>환불규정</strong><p class="whitespace-pre-line">${Utils.escHtml(terms.refundPolicy || Refund.unavailable)}</p>
           ${(region.contactName && region.contactPhone) ? '예약·환불 문의: ' + region.contactName + ' ' + region.contactPhone : ''}
         </div>
       </div>
@@ -161,6 +161,13 @@ ${BookingState.testBanner()}
 </div>
 </div>
 ${Footer.render()}`;
+  },
+
+  editReservation: () => {
+    if (PaymentModule._submitting) return;
+    const cart = Store.get('cart');
+    if (!cart) return Router.go('/reservation');
+    Router.go('/reservation/' + encodeURIComponent(cart.regionId));
   },
 
   _selectedMethod: 'card',
@@ -178,12 +185,14 @@ ${Footer.render()}`;
     const cart = Store.get('cart');
     if (!cart || cart.regionId !== regionId) { Router.go('/reservation'); return; }
     const regRes = await API.get(`/api/regions/${encodeURIComponent(regionId)}`);
+    if (cart !== Store.get('cart')) return;
     if (!regRes.success || !BookingState.canBook(regRes.data)) { Utils.toast('현재 예약 접수가 불가능합니다.', 'warning'); return; }
     Utils.loading(true);
     // PG 분기 - 지역별 merchantId 결정
     const pgRes = await API.post('/api/payment/request', { regionId, amount: cart.total, testMode: BookingState.testMode });
     await new Promise(r => setTimeout(r, 1500));
     Utils.loading(false);
+    if (cart !== Store.get('cart')) return;
     if (!pgRes.success || !pgRes.data) { Utils.toast(pgRes.message || '결제 요청에 실패했습니다. 다시 시도해 주세요.', 'error'); return; }
     // 목업 결제창 표시
     PaymentModule.showMockPG(pgRes.data, cart, regionId);
@@ -213,7 +222,7 @@ ${Footer.render()}`;
           <div class="flex justify-between border-b pb-2"><span class="text-gray-500">주문번호</span><span class="font-mono text-xs">${pgData?.orderId}</span></div>
           <div class="flex justify-between border-b pb-2"><span class="text-gray-500">상품명</span><span>수륙양용투어 탑승권 ${cart.pax}명</span></div>
           <div class="flex justify-between border-b pb-2"><span class="text-gray-500">결제금액</span><span class="font-black text-xl text-navy-800">${Utils.money(cart.total)}</span></div>
-          <div class="flex justify-between"><span class="text-gray-500">판매자</span><span class="text-cyan-600 font-bold text-xs">${pgData?.seller}</span></div>
+          <div class="flex justify-between"><span class="text-gray-500">판매자</span><span class="text-cyan-600 font-bold text-xs">${Utils.escHtml(Utils.sellerName({company:{name:pgData?.seller}}))}</span></div>
         </div>
         <div class="flex gap-3">
           <button onclick="Utils.closeModal();PaymentModule.completePayment('${regionId}')" class="btn-ocean flex-1 py-3">
@@ -235,12 +244,16 @@ ${Footer.render()}`;
       if (!regRes.success || !BookingState.canBook(regRes.data)) { Utils.toast('현재 예약 접수가 불가능합니다.', 'warning'); return; }
       const seats = await API.get(`/api/schedules/${encodeURIComponent(regionId)}/availability?date=${encodeURIComponent(cart.date)}`);
       const schedule = seats.success && Array.isArray(seats.data) && seats.data.find(s => s.id === cart.scheduleId);
-      if (!schedule || !['active','available'].includes(schedule.status) || !Number.isFinite(schedule.available) || !Number.isInteger(cart.pax) || cart.pax <= 0 || schedule.available < cart.pax) {
+      const available = schedule?.onlineAvailable ?? schedule?.available;
+      if (!schedule || !['active','available'].includes(schedule.status) || !Number.isFinite(available) || !Number.isInteger(cart.pax) || cart.pax <= 0 || available < cart.pax) {
         Utils.toast('선택한 회차의 잔여석을 확인할 수 없거나 좌석이 부족합니다. 다시 선택해 주세요.', 'warning'); return;
       }
       const res = await API.post('/api/reservations', { ...cart, name: `[테스트] ${cart.name || ''}`, totalAmount: cart.total, channel: 'online', isTest: true, testMode: true, paymentMethod: 'test', payMethod: '테스트(미청구)' });
       if (!res.success || !BookingState.number(res.data)) { Utils.toast(res.message || '예약 접수에 실패했습니다. 예약내역을 확인한 후 다시 시도해 주세요.', 'error'); return; }
+      Refund.remember(BookingState.number(res.data), res.cancellationToken);
       Store.set('lastReservation', { ...res.data, reservationId: BookingState.number(res.data) });
+      Store.set('cart', null);
+      Store.set('bookingDraft', null);
       Router.go('/payment/complete');
     } catch (e) {
       Utils.toast('예약 처리 결과를 확인할 수 없습니다. 예약내역을 먼저 확인해 주세요.', 'error');

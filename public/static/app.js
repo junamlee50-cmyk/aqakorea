@@ -222,11 +222,6 @@
 
   // ── 네비게이션 이벤트 처리 ─────────────────────────────────
   const setupNavigation = () => {
-    // 브라우저 뒤로가기/앞으로가기
-    window.addEventListener('popstate', () => {
-      Router.go(window.location.pathname + window.location.search, false);
-    });
-
     // 앵커 링크 클릭 인터셉트
     document.addEventListener('click', (e) => {
       const link = e.target.closest('a[href]');

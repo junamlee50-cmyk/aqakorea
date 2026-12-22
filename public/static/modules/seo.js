@@ -11,7 +11,7 @@ const SeoModule = (() => {
       category: '예약',
       items: [
         { q: '예약은 어떻게 하나요?', a: '홈페이지에서 원하는 지역을 선택한 후, 날짜·회차·인원을 선택하고 온라인 탑승신고서를 작성하면 됩니다. 결제 완료 후 QR 티켓이 발급됩니다.' },
-        { q: '예약 후 취소·환불은 어떻게 하나요?', a: '출발 7일 전까지는 전액 환불, 3~6일 전 20% 위약금, 1~2일 전 30% 위약금이 발생합니다. 출발 당일은 환불이 불가합니다. 예약확인 페이지에서 직접 취소할 수 있습니다.' },
+        { q: '예약 후 취소·환불은 어떻게 하나요?', a: '취소 전 예약 당시 환불규정을 확인해 주세요. 운휴와 환불은 해당 지역 운영사에 문의할 수 있습니다.' },
         { q: '예약 번호를 분실했어요.', a: '예약 시 입력한 연락처로 "예약 조회" 페이지에서 확인하실 수 있습니다. 예약 확정 시 발송된 SMS/이메일에서도 확인 가능합니다.' },
         { q: '단체 예약은 어떻게 하나요?', a: '20인 이상 단체 예약은 고객센터(전화·이메일)로 문의 주시면 단체 할인가와 전용 좌석 배정을 안내해 드립니다.' },
         { q: '대기 예약이 무엇인가요?', a: '원하는 날짜·회차가 매진된 경우 대기자 명단에 등록할 수 있습니다. 취소 발생 시 자동으로 예약이 전환되며 SMS로 알려드립니다.' },
@@ -39,7 +39,7 @@ const SeoModule = (() => {
     {
       category: '운영',
       items: [
-        { q: '날씨가 나쁠 때도 운행하나요?', a: '기상 악화(강풍·폭우·안개·해무 등) 시 안전을 위해 운행이 중단될 수 있습니다. 운행 취소 시 예약자에게 SMS로 즉시 통보하며 전액 환불됩니다.' },
+        { q: '날씨가 나쁠 때도 운행하나요?', a: '취소 전 예약 당시 환불규정을 확인해 주세요. 운휴와 환불은 해당 지역 운영사에 문의할 수 있습니다.' },
         { q: '소요 시간은 얼마나 걸리나요?', a: '지역에 따라 다르며, 통영은 약 70분, 부여는 약 60분, 합천은 약 65분입니다. 탑승 전 안전교육·대기 시간 포함 총 90분 정도를 여유있게 잡으시기 바랍니다.' },
         { q: '주차는 가능한가요?', a: '각 출발지 인근에 공영주차장이 마련되어 있습니다. 지역별 상세 주차 안내는 각 지역 예약 페이지에서 확인하실 수 있습니다.' },
         { q: '반려동물을 동반할 수 있나요?', a: '안전 및 위생상 이유로 반려동물 동반은 불가합니다. 단, 장애인 보조견은 허용됩니다.' },
@@ -545,7 +545,7 @@ const SeoModule = (() => {
       safety:  { label: '안전 수칙', key: 'safetyRules' },
     };
     const info = typeMap[type] || typeMap.service;
-    const terms = Settings.get('terms') || {};
+    const terms = await CustomerPages._fetchTerms();
     const content = terms[info.key] || getDefaultTerms(info.key);
 
     const tabBtns = Object.entries(typeMap).map(([k, v]) => `
@@ -563,8 +563,7 @@ const SeoModule = (() => {
           <h1 class="text-2xl font-bold text-gray-900 mb-6">${info.label}</h1>
           <div class="flex gap-2 flex-wrap mb-6">${tabBtns}</div>
           <div class="bg-white rounded-2xl shadow-sm p-6 md:p-8">
-            <div class="text-xs text-gray-400 mb-4">최종 업데이트: 2025년 5월 1일</div>
-            <div class="prose prose-sm max-w-none text-gray-700 whitespace-pre-line leading-relaxed">${content}</div>
+            <div class="prose prose-sm max-w-none text-gray-700 whitespace-pre-line leading-relaxed">${Utils.escHtml(content)}</div>
           </div>
         </div>
         ${Footer.render()}
@@ -574,7 +573,7 @@ const SeoModule = (() => {
 
   const getDefaultTerms = (key) => {
     const defaults = {
-      refundPolicy: '【환불 규정】\n\n▶ 출발 7일 전 취소: 전액 환불\n▶ 출발 3~6일 전: 결제금액의 20% 위약금\n▶ 출발 1~2일 전: 결제금액의 30% 위약금\n▶ 출발 당일: 환불 불가\n▶ 천재지변·운항불가: 전액 환불\n\n현장 구매 티켓은 현장에서만 환불 처리됩니다.',
+      refundPolicy: Refund.unavailable,
       safetyRules: '【안전 수칙】\n\n1. 탑승 전 안전벨트를 반드시 착용하세요.\n2. 투어 중 창문 밖으로 손이나 머리를 내밀지 마세요.\n3. 음식물 반입 및 흡연은 금지됩니다.\n4. 임산부, 심장·고혈압 환자는 탑승 전 직원에게 문의하세요.',
       privacyPolicy: '【개인정보처리방침】\n\n수집 항목: 성명, 연락처, 이메일\n수집 목적: 예약 및 탑승 확인\n보유 기간: 3년 (관련 법령에 따름)\n제3자 제공: 없음 (법령 근거 시 예외)',
       serviceTerms: '【서비스 이용약관】\n\n제1조 (목적)\n이 약관은 아쿠아모빌리티코리아가 제공하는 수륙양용투어 온라인 예약 서비스 이용에 관한 기본 사항을 규정합니다.\n\n제2조 (이용자 의무)\n이용자는 본인의 예약 정보를 정확히 입력해야 하며, 부정 예약 시 예약이 취소될 수 있습니다.',

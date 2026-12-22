@@ -1609,7 +1609,7 @@ const StatsModule = (() => {
           </div>
           <div class="mt-3 p-3 bg-gray-50 rounded-lg text-xs text-gray-600">
             <i class="fas fa-info-circle mr-1 text-blue-400"></i>
-            취소 정책: 출발 7일 전 전액 환불 / 3~6일 전 80% / 1~2일 전 50% / 당일 환불 불가
+            환불액과 수수료는 예약 당시 약관 및 실제 지급 내역을 확인하세요.
           </div>
         `)}
 
@@ -3123,7 +3123,7 @@ window.onafterprint = function() { /* window.close(); */ };
         ((total.refundAmt/total.cancelAmt)*100).toFixed(1)+'%',
       ]]:[]),
       [],
-      ['취소 정책: 7일 전 전액 / 3~6일 전 80% / 1~2일 전 50% / 당일 불가'],
+      ['환불액과 수수료는 예약 당시 약관 및 실제 지급 내역을 확인하세요.'],
     ];
 
     // ⑦ 손목밴드 시트

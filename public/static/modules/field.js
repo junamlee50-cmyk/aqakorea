@@ -7,43 +7,19 @@ const FieldModule = {
   // ── 현장 매표소 메인 ────────────────────────────────────────
   dashboard: async () => {
     const cart = Store.get('user');
-    const regionId = cart?.region || 'buyeo';
+    const regionId = Store.get('adminUser')?.regionId || cart?.region || 'buyeo';
     const today = Utils.today();
-    const [schRes, regRes, availRes] = await Promise.all([
-      API.get(`/api/schedules/${regionId}`),
-      API.get(`/api/regions/${regionId}`),
-      API.get(`/api/reservations/availability/${regionId}/${today}`),
+    const [regRes, availRes, recentRes] = await Promise.all([
+      API.get(`/api/regions/${encodeURIComponent(regionId)}`),
+      API.get(`/api/reservations/availability/${encodeURIComponent(regionId)}/${today}`),
+      API.get(`/api/wristbands?regionId=${encodeURIComponent(regionId)}`),
     ]);
-    const rawSchedules = schRes.data || [];
-    // Merge availability data into schedules so seat counts are real
-    const availMap = {};
-    (availRes.data || []).forEach(a => { availMap[a.scheduleId] = a; });
-    const schedules = rawSchedules.map(s => {
-      const av = availMap[s.id] || {};
-      const booked = av.booked || 0;
-      const capacity = s.capacity || av.capacity || 0;
-      const onlineCapacity = s.onlineCapacity || av.onlineCapacity || 0;
-      const offlineCapacity = s.offlineCapacity || (capacity - onlineCapacity);
-      // Estimate split proportionally
-      const onlineBooked = Math.min(booked, onlineCapacity);
-      const offlineBooked = Math.max(0, booked - onlineBooked);
-      return {
-        ...s,
-        capacity,
-        onlineCapacity,
-        offlineCapacity,
-        booked,
-        bookedOnline: onlineBooked,
-        bookedOffline: offlineBooked,
-        onlineAvailable: Math.max(0, onlineCapacity - onlineBooked),
-        offlineAvailable: Math.max(0, offlineCapacity - offlineBooked),
-        available: av.available != null ? av.available : (capacity - booked),
-        isFull: av.isFull || false,
-      };
-    });
+    const schedules = Array.isArray(availRes.data) && availRes.success ? availRes.data : [];
+    const sum = key => availRes.success && schedules.every(row => Number.isFinite(row[key]))
+      ? schedules.reduce((total, row) => total + row[key], 0) : '—';
+    const recentLabels = { active: '발권 완료', used: '탑승 완료', pending_print: '실물 확인 대기', voided: '무효 처리' };
+    const recent = recentRes.success && Array.isArray(recentRes.data) ? recentRes.data.filter(band => band.region_id === regionId).slice(0,3) : [];
     const region = regRes.data || {};
-
-    setTimeout(() => FieldModule.initRealtime(), 200);
     return `
 <div class="min-h-screen bg-gray-900">
   <!-- 현장 헤더 -->
@@ -67,14 +43,14 @@ const FieldModule = {
     <div class="field-seat-display mb-4">
       <div class="flex items-center justify-between mb-3">
         <span class="text-white font-bold">오늘 좌석 현황</span>
-        <button onclick="FieldModule.refreshSeats()" class="text-cyan-400 text-xs"><i class="fas fa-sync-alt mr-1"></i>새로고침</button>
+        <button onclick="Router.go('/field')" class="text-cyan-400 text-xs"><i class="fas fa-sync-alt mr-1"></i>새로고침</button>
       </div>
       <div class="grid grid-cols-4 gap-3 text-center mb-3">
         ${[
-          {l:'전체정원',v:'120',c:'text-white'},
-          {l:'온라인예약',v:'87',c:'text-cyan-400'},
-          {l:'현장판매',v:'18',c:'text-green-400'},
-          {l:'전체잔여',v:'15',c:'text-yellow-400'},
+          {l:'전체정원',v:sum('capacity'),c:'text-white'},
+          {l:'온라인예약',v:sum('onlineBooked'),c:'text-cyan-400'},
+          {l:'현장판매',v:sum('offlineBooked'),c:'text-green-400'},
+          {l:'전체잔여',v:sum('available'),c:'text-yellow-400'},
         ].map(s=>`<div class="bg-white/10 rounded-xl p-3"><div class="text-2xl font-black ${s.c}">${s.v}</div><div class="text-xs text-white/60 mt-1">${s.l}</div></div>`).join('')}
       </div>
       <!-- 회차별 현황 -->
@@ -83,12 +59,12 @@ const FieldModule = {
         <div class="bg-white/10 rounded-xl p-3 flex items-center justify-between">
           <div class="text-white font-bold text-lg">${s.time}</div>
           <div class="flex gap-3 text-xs text-center">
-            <div><div class="text-cyan-400 font-bold">${s.onlineAvailable != null ? s.onlineAvailable : s.onlineCapacity || 0}</div><div class="text-white/40">온라인잔여</div></div>
-            <div><div class="text-green-400 font-bold">${s.offlineAvailable != null ? s.offlineAvailable : s.offlineCapacity || 0}</div><div class="text-white/40">현장잔여</div></div>
-            <div><div class="text-white font-bold">${s.bookedOnline + s.bookedOffline || 0}</div><div class="text-white/40">예약완료</div></div>
+            <div><div class="text-cyan-400 font-bold">${s.onlineAvailable ?? '—'}</div><div class="text-white/40">온라인잔여</div></div>
+            <div><div class="text-green-400 font-bold">${s.offlineAvailable ?? '—'}</div><div class="text-white/40">현장잔여</div></div>
+            <div><div class="text-white font-bold">${s.booked}</div><div class="text-white/40">예약완료</div></div>
           </div>
           <span class="badge ${s.isFull?'badge-red':s.status==='soldout'?'badge-red':'badge-green'} text-xs">
-            ${s.isFull||s.status==='soldout'?'매진':'운행중'}
+            ${s.isFull?'매진':'운행 예정'}
           </span>
         </div>`).join('')}
       </div>
@@ -149,21 +125,11 @@ const FieldModule = {
         <button onclick="FieldModule.showPassengerList()" class="text-cyan-400 text-xs">전체보기</button>
       </div>
       <div class="space-y-2" id="recent-checkins">
-        ${[
-          {name:'김민수',time:'09:12',type:'성인',status:'손목밴드발급'},
-          {name:'이지영',time:'09:18',type:'성인 2명',status:'탑승완료'},
-          {name:'박상호',time:'09:22',type:'성인+경로',status:'체크인대기'},
-        ].map(c=>`
-        <div class="flex items-center justify-between bg-gray-700/50 rounded-xl p-3">
-          <div class="flex items-center gap-3">
-            <div class="w-8 h-8 bg-gray-600 rounded-full flex items-center justify-center text-sm">${c.name[0]}</div>
-            <div><div class="text-white text-sm font-medium">${Utils.maskName(c.name)}</div><div class="text-gray-400 text-xs">${c.type}</div></div>
-          </div>
-          <div class="text-right">
-            <div class="text-xs text-gray-400">${c.time}</div>
-            <span class="badge ${c.status==='탑승완료'?'badge-green':c.status==='손목밴드발급'?'badge-blue':'badge-yellow'} text-xs">${c.status}</span>
-          </div>
-        </div>`).join('')}
+        ${recent.map(band => `<div class="flex items-center justify-between bg-gray-700/50 rounded-xl p-3 text-sm text-white">
+          <span>${Utils.escHtml(Utils.maskName(band.passenger_name))}</span>
+          <span>${Utils.escHtml(recentLabels[band.status] || '상태 확인 필요')}</span>
+          <span class="text-gray-400">${Utils.escHtml(band.issued_at || '')}</span>
+        </div>`).join('') || `<p class="text-gray-400 text-sm">${recentRes.success ? '발권 이력이 없습니다.' : '발권 이력을 조회하지 못했습니다.'}</p>`}
       </div>
     </div>
   </div>
@@ -202,6 +168,7 @@ const FieldModule = {
       const found = {
         id: d.reservationNo || input,
         reservation_no: d.reservationNo || input,
+        regionId: d.regionId,
         regionName: d.regionName || d.region_name || '-',
         date: d.date || '-',
         time: d.time || '-',
@@ -211,7 +178,7 @@ const FieldModule = {
         passengers: d.passengers || [],
         total: d.totalAmount || d.total || 0,
         status: d.status || 'confirmed',
-        payStatus: d.payStatus || 'paid',
+        payStatus: d.paymentStatus || d.payStatus,
         wristband: d.status === 'checkedin' || d.status === 'boarded' ? 'issued' : 'pending',
       };
       Utils.closeModal();
@@ -223,7 +190,6 @@ const FieldModule = {
 
   showCheckinResult: (reservation) => {
     window._lastCheckinReservation = reservation; // 발급 모달에서 참조
-    const canIssue = reservation.payStatus === 'paid' && reservation.wristband !== 'issued';
     const statusLabel = { confirmed:'✅ 예약확정', checkedin:'🎫 발권완료', boarded:'🚌 탑승완료', cancelled:'❌ 취소', refunded:'💰 환불' };
     const statusCls   = { confirmed:'bg-green-100 text-green-700', checkedin:'bg-blue-100 text-blue-700', boarded:'bg-indigo-100 text-indigo-700', cancelled:'bg-red-100 text-red-600', refunded:'bg-gray-100 text-gray-500' };
     // 탑승자 명단
@@ -233,12 +199,12 @@ const FieldModule = {
         ${reservation.passengers.map((p,i)=>`
           <div class="flex justify-between items-center bg-gray-50 rounded-lg px-2 py-1.5 mb-1 text-xs">
             <span class="font-bold">${i+1}. ${p.name||'-'}</span>
-            <span class="text-gray-400">${p.birth||''} ${p.gender==='M'?'남':p.gender==='F'?'여':''} ${p.label||''}</span>
+            <span class="text-gray-400">${Utils.escHtml(p.birth || '')} ${p.gender==='M'?'남':p.gender==='F'?'여':''} ${p.label||''}</span>
           </div>`).join('')}
       </div>` : '';
     // 인원 상세
     const paxHtml = reservation.paxDetail && reservation.paxDetail.length
-      ? reservation.paxDetail.map(p=>`${p.type==='adult'?'성인':p.type==='child'?'소아':'기타'} ${p.count}명`).join(' · ')
+      ? reservation.paxDetail.map(p=>`${Utils.fareLabel(p.type)} ${p.count}명`).join(' · ')
       : `${reservation.pax||1}명`;
     Utils.modal(`
       <div class="modal-header">
@@ -292,7 +258,8 @@ const FieldModule = {
       issuedBy: Store.get('user')?.name || '매표소'
     });
     Utils.loading(false);
-    Utils.toast(`✅ 확인 완료: ${rsv.name} (${rsv.pax || 1}명)`, 'success', 3000);
+    if (!res.success) return Utils.toast(Utils.escHtml(res.error || '확인 결과를 조회하지 못했습니다.'), 'error');
+    Utils.toast(`발권 완료 · ${res.data.issuedCount}명`, 'success', 3000);
   },
 
   // ── 팔찌 인쇄 (개인별) ─────────────────────────────────────────
@@ -611,8 +578,8 @@ const FieldModule = {
           기존 손목밴드는 자동으로 <strong>무효 처리</strong>됩니다. 신분 확인 후 재발급하세요.
         </div>
         <div class="form-group mb-3">
-          <label class="form-label required">기존 손목밴드 ID 또는 예약번호</label>
-          <input type="text" class="form-input" id="reissue-id" placeholder="WB-XXXX 또는 RES-2025-XXXXXX">
+          <label class="form-label required">기존 손목밴드 ID</label>
+          <input type="text" class="form-input" id="reissue-id" placeholder="WB-XXXX">
         </div>
         <div class="form-group mb-4">
           <label class="form-label required">재발급 사유</label>
@@ -644,9 +611,7 @@ const FieldModule = {
       const newId = res.data?.newId || '';
       Utils.toast(`재발급 완료! 새 밴드: ${newId} | 원본 무효화됨`, 'success', 5000);
     } else {
-      // API 오류라도 토스트로 알림 (오프라인 환경 대비)
-      Utils.toast(`재발급 처리됨. 사유: ${reason}`, 'success', 4000);
-      console.warn('reissue API error:', res.error);
+      Utils.toast(Utils.escHtml(res.error || '재발급 여부를 확인할 수 없습니다. 팔찌 이력을 확인해 주세요.'), 'error', 5000);
     }
   },
 
@@ -666,7 +631,6 @@ const FieldModule = {
           <input type="text" class="form-input flex-1" id="wb-scan-input" placeholder="손목밴드 ID 입력 (WB-XXXX)">
           <button onclick="FieldModule.confirmBoarding()" class="btn-mint px-4 py-2 bg-green-500 text-white rounded-xl font-bold">탑승확인</button>
         </div>
-        <button onclick="FieldModule.confirmBoarding('WB-001')" class="w-full bg-gray-100 rounded-xl py-2.5 text-sm font-medium hover:bg-gray-200">샘플 WB-001 스캔</button>
       </div>`, { size: 'max-w-sm' });
   },
 
@@ -689,8 +653,8 @@ const FieldModule = {
       Utils.modal(`
         <div class="modal-body text-center py-6">
           <div class="text-5xl mb-3">⚠️</div>
-          <h3 class="text-xl font-black text-red-600 mb-2">${res.error || '처리 실패'}</h3>
-          <p class="text-gray-500 text-sm mb-4">${id}</p>
+          <h3 class="text-xl font-black text-red-600 mb-2">${Utils.escHtml(res.error || '처리 실패')}</h3>
+          <p class="text-gray-500 text-sm mb-4">${Utils.escHtml(id)}</p>
           <button onclick="Utils.closeModal()" class="w-full bg-gray-200 py-3 rounded-xl font-bold">닫기</button>
         </div>`, { size: 'max-w-xs' });
       return;
@@ -712,8 +676,8 @@ const FieldModule = {
                 <input type="checkbox" class="w-5 h-5 rounded accent-green-500"
                   onchange="FieldModule._onCheckPassenger(${i}, ${passengers.length})">
                 <div class="flex-1">
-                  <div class="font-bold text-sm text-navy-800">${p.name||'미입력'}</div>
-                  <div class="text-xs text-gray-400">${p.birth||''} ${p.gender==='M'?'남성':p.gender==='F'?'여성':''}</div>
+                  <div class="font-bold text-sm text-navy-800">${Utils.escHtml(p.name || '미입력')}</div>
+                  <div class="text-xs text-gray-400">${Utils.escHtml(p.birth || '')} ${p.gender==='M'?'남성':p.gender==='F'?'여성':''}</div>
                 </div>
                 <span class="text-gray-300 check-icon-${i}">⬜</span>
               </label>`).join('')}
@@ -725,18 +689,18 @@ const FieldModule = {
     Utils.modal(`
       <div class="modal-body text-center py-4">
         <div class="text-5xl mb-2">🚌</div>
-        <h3 class="text-xl font-black text-navy-800 mb-1">탑승 완료!</h3>
-        <p class="text-gray-400 text-xs mb-3">${id}</p>
+        <h3 class="text-xl font-black text-navy-800 mb-1">${data.allBoarded ? '예약 인원 전원 탑승 완료' : '팔찌 1명 탑승 확인'}</h3>
+        <p class="text-gray-400 text-xs mb-3">${Utils.escHtml(id)}</p>
         <div class="bg-green-50 rounded-xl p-3 mb-2">
           <div class="grid grid-cols-2 gap-2 text-sm text-left">
-            <div><span class="text-gray-500 text-xs">예약자</span><br><span class="font-bold">${pax?.name || '-'}</span></div>
+            <div><span class="text-gray-500 text-xs">예약자</span><br><span class="font-bold">${Utils.escHtml(pax?.name || '-')}</span></div>
             <div><span class="text-gray-500 text-xs">총 인원</span><br><span class="font-bold">${pax?.pax || passengers.length || '-'}명</span></div>
             <div><span class="text-gray-500 text-xs">처리시간</span><br><span class="font-bold text-xs">${new Date().toLocaleTimeString('ko-KR')}</span></div>
-            <div><span class="text-gray-500 text-xs">담당자</span><br><span class="font-bold text-xs">${user.name||'승강구'}</span></div>
+            <div><span class="text-gray-500 text-xs">담당자</span><br><span class="font-bold text-xs">${Utils.escHtml(user.name || '승강구')}</span></div>
           </div>
         </div>
         ${checklistHtml}
-        <div class="text-xs text-green-600 bg-green-50 rounded-lg py-1.5 mb-3">✅ DB 탑승완료 자동 업데이트</div>
+        <div class="text-xs text-green-600 bg-green-50 rounded-lg py-1.5 mb-3">예약 인원 중 ${data.boardedCount} / ${data.totalPax}명 탑승</div>
         <button onclick="Utils.closeModal()" class="btn-mint bg-green-500 text-white w-full py-3 rounded-xl font-bold">확인</button>
       </div>`, { size: 'max-w-sm' });
   },
@@ -767,26 +731,31 @@ const FieldModule = {
   // ── 현장 발권 (복합결제 지원) ────────────────────────────────
   showFieldSale: async () => {
     // API에서 현재 지역 스케줄 로드
-    const cart = Store.get('user');
-    const regionId = cart?.region || 'buyeo';
-    const schRes = await API.get(`/api/schedules/${regionId}`);
-    const schedules = (schRes.data || []).filter(s => s.status !== 'suspended');
-    const fareRes = await API.get(`/api/fares/${regionId}`);
-    const fares = fareRes.data || [
-      {id:'adult', label:'성인', price:30000},
-      {id:'youth', label:'청소년', price:25000},
-      {id:'child', label:'어린이', price:20000},
-      {id:'senior', label:'경로', price:25000},
-      {id:'free', label:'무료/초대권', price:0},
-    ];
+    const operator = Store.get('adminUser') || {};
+    const regionId = operator.regionId || Store.get('user')?.region || (operator.role === 'super' ? 'buyeo' : null);
+    if (!regionId) return Utils.toast('현장 판매 지역을 선택해 주세요.', 'warning');
+    const date = new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+    const [schRes, regionRes] = await Promise.all([
+      API.get('/api/schedules/'+encodeURIComponent(regionId)+'/availability?date='+date),
+      API.get('/api/regions/'+encodeURIComponent(regionId)),
+    ]);
+    if (!schRes.success || !Array.isArray(schRes.data) || !regionRes.success || !Array.isArray(regionRes.data?.fares))
+      return Utils.toast('회차와 요금을 확인하지 못했습니다.', 'error');
+    const schedules = schRes.data;
+    const fares = regionRes.data.fares;
+    if (!schedules.length || !fares.length) return Utils.toast('오늘 판매 가능한 회차 또는 요금이 없습니다.', 'warning');
+    FieldModule._fsRegion = regionId;
+    FieldModule._fsDate = date;
+    FieldModule._fsQuote = null;
+    FieldModule._fsQuoteRequest++;
     const roundOptions = schedules.map((s, idx) => {
-      const remain = (s.offlineCapacity||s.offline||0) - (s.bookedOffline||s.offlineBooked||0);
+      const remain = Number.isSafeInteger(s.offlineAvailable) ? s.offlineAvailable : 0;
       const soldout = remain <= 0;
       const roundNum = s.roundNum || (idx + 1);
       const vehiclePart = s.vehicleName ? ' ' + s.vehicleName : '';
       const label = s.time + ' (' + roundNum + '회차' + vehiclePart + ')' + (soldout ? ' - 매진' : ' - 현장잔여 ' + remain + '석');
-      return '<option value="' + s.id + '" data-time="' + s.time + '" data-region="' + regionId + '" data-vehicle="' + (s.vehicleName||'') + '" data-round="' + roundNum + '"' + (soldout?' disabled':'') + '>' + label + '</option>';
-    }).join('') || '<option>등록된 회차 없음</option>';
+      return '<option value="' + Utils.escHtml(s.id) + '"' + (soldout?' disabled':'') + '>' + Utils.escHtml(label) + '</option>';
+    }).join('') || '<option value="">등록된 회차 없음</option>';
     Utils.modal(`
       <div class="modal-header">
         <h3 class="font-bold text-navy-800 flex items-center gap-2"><i class="fas fa-cash-register text-cyan-500"></i>현장 발권</h3>
@@ -796,7 +765,7 @@ const FieldModule = {
         <div class="grid grid-cols-2 gap-3 mb-4">
           <div class="form-group">
             <label class="form-label required">회차 선택</label>
-            <select class="form-select" id="fs-round">
+            <select class="form-select" id="fs-round" onchange="FieldModule.resetSaleProof()">
               ${roundOptions}
             </select>
           </div>
@@ -843,13 +812,13 @@ const FieldModule = {
           ${fares.map(f=>`
           <div class="flex items-center justify-between py-2 border-b border-gray-100">
             <div>
-              <span class="font-medium text-sm">${f.label||f.name}</span>
-              <span class="text-gray-400 text-xs ml-2">${Utils.money(f.price||f.amount||0)}</span>
+              <span class="font-medium text-sm">${Utils.escHtml(f.label||f.name)}</span>
+              <span class="text-gray-400 text-xs ml-2">${Utils.money(f.price)}</span>
             </div>
             <div class="fare-counter">
-              <button class="counter-btn w-8 h-8 text-sm" onclick="FieldModule.changeFSFare('${f.id}','${f.price||f.amount||0}',-1)">−</button>
-              <span class="counter-num text-base" id="fs-cnt-${f.id}">0</span>
-              <button class="counter-btn w-8 h-8 text-sm" onclick="FieldModule.changeFSFare('${f.id}','${f.price||f.amount||0}',1)">+</button>
+              <button class="counter-btn w-8 h-8 text-sm" data-fare="${Utils.escHtml(f.id)}" onclick="FieldModule.changeFSFare(this.dataset.fare,-1)">−</button>
+              <span class="counter-num text-base" id="fs-cnt-${Utils.escHtml(f.id)}">0</span>
+              <button class="counter-btn w-8 h-8 text-sm" data-fare="${Utils.escHtml(f.id)}" onclick="FieldModule.changeFSFare(this.dataset.fare,1)">+</button>
             </div>
           </div>`).join('')}
         </div>
@@ -865,14 +834,20 @@ const FieldModule = {
           </div>
         </div>
 
+        <div class="mb-4 space-y-3">
+          <label id="fs-reference-label" class="hidden block text-sm">승인번호 또는 거래 참조번호
+            <input id="fs-reference" class="form-input" maxlength="80" autocomplete="off" placeholder="카드·계좌번호 제외">
+          </label>
+          <label class="block text-sm"><input id="fs-collected" type="checkbox"> 표시된 금액을 수납했거나 무료 권종의 적용을 확인했습니다.</label>
+        </div>
         <div class="flex gap-2">
-          <button onclick="FieldModule.processFieldSale()" class="btn-ocean flex-1 py-3 font-bold">
+          <button id="fs-submit" onclick="FieldModule.processFieldSale()" class="btn-ocean flex-1 py-3 font-bold">
             <i class="fas fa-check-circle mr-1"></i>결제 및 손목밴드 발급
           </button>
           <button onclick="Utils.closeModal()" class="btn-outline px-4">취소</button>
         </div>
       </div>`, { size: 'max-w-sm' });
-    FieldModule._fsFares = {};
+    FieldModule._fsFares = Object.fromEntries(fares.map(f => [f.id,{price:f.price,type:f.type,count:0}]));
     FieldModule._fsMixedCash = 0;
     FieldModule._fsMixedCard = 0;
   },
@@ -881,10 +856,15 @@ const FieldModule = {
   onPaymentMethodChange: () => {
     const method = document.getElementById('fs-payment')?.value;
     const mixedArea    = document.getElementById('fs-mixed-area');
+    FieldModule.resetSaleProof();
+    const ref = document.getElementById('fs-reference');
+    if (ref) ref.value='';
+    document.getElementById('fs-reference-label')?.classList.toggle('hidden', !['card','transfer','mixed'].includes(method));
     const splitSummary = document.getElementById('fs-split-summary');
     if (method === 'mixed') {
       mixedArea?.classList.remove('hidden');
       splitSummary?.classList.remove('hidden');
+      FieldModule.onMixedAmtChange();
       // 현금 입력 포커스
       setTimeout(() => document.getElementById('fs-cash-amt')?.focus(), 100);
     } else {
@@ -897,8 +877,8 @@ const FieldModule = {
 
   // 복합결제 금액 입력 시 카드 잔액 자동계산
   onMixedAmtChange: () => {
-    let total = 0;
-    Object.values(FieldModule._fsFares||{}).forEach(f => { total += f.count * f.price; });
+    FieldModule.resetSaleProof();
+    const total = FieldModule._fsQuote?.total ?? 0;
     const cashInput = document.getElementById('fs-cash-amt');
     const cardInput = document.getElementById('fs-card-amt');
     const hint      = document.getElementById('fs-mixed-hint');
@@ -928,40 +908,56 @@ const FieldModule = {
   _fsMixedCash: 0,
   _fsMixedCard: 0,
 
-  changeFSFare: (id, price, delta) => {
-    if (!FieldModule._fsFares[id]) FieldModule._fsFares[id] = { count: 0, price: parseInt(price) };
-    FieldModule._fsFares[id].count = Math.max(0, FieldModule._fsFares[id].count + delta);
-    const el = document.getElementById(`fs-cnt-${id}`);
-    if (el) el.textContent = FieldModule._fsFares[id].count;
-    let total = 0;
-    Object.values(FieldModule._fsFares).forEach(f => { total += f.count * f.price; });
-    const t = document.getElementById('fs-total');
-    if (t) t.textContent = '₩' + Utils.num(total);
-    // 복합결제 모드인 경우 카드 잔액 재계산
-    const method = document.getElementById('fs-payment')?.value;
-    if (method === 'mixed') FieldModule.onMixedAmtChange();
+  _fsQuoteRequest: 0,
+  resetSaleProof: () => {
+    const ack = document.getElementById('fs-collected');
+    if (ack) ack.checked = false;
+  },
+  changeFSFare: async (id, delta) => {
+    const fare = FieldModule._fsFares[id];
+    if (!fare || FieldModule._fsPosting) return;
+    fare.count = Math.max(0, fare.count + delta);
+    document.getElementById('fs-cnt-'+id).textContent = fare.count;
+    FieldModule.resetSaleProof();
+    const request = ++FieldModule._fsQuoteRequest;
+    FieldModule._fsQuote = null;
+    const lines = Object.entries(FieldModule._fsFares).filter(([,f]) => f.count > 0);
+    const pax = lines.reduce((n,[,f]) => n+f.count,0);
+    const subtotal = lines.reduce((n,[,f]) => n+f.count*f.price,0);
+    const eligible = lines.reduce((n,[,f]) => ['senior','elder','local'].includes(f.type) ? n : n+f.count*f.price,0);
+    const totalEl = document.getElementById('fs-total');
+    if (!pax) { totalEl.textContent = '₩0'; return; }
+    totalEl.textContent = '계산 중…';
+    const quote = await API.get('/api/settings/group-discount/calculate?pax='+pax+'&price='+eligible);
+    if (request !== FieldModule._fsQuoteRequest || !totalEl.isConnected) return;
+    const discount = quote.discountAmount;
+    if (!quote.success || !Number.isSafeInteger(discount) || discount < 0 || discount > eligible) {
+      totalEl.textContent = '요금 확인 필요'; return;
+    }
+    const total = subtotal - discount;
+    FieldModule._fsQuote = {pax,total,subtotal,lines:lines.map(([fareId,f]) => ({fareId,type:f.type,count:f.count}))};
+    totalEl.textContent = Utils.money(total) + (discount ? ' (단체할인 '+Utils.money(discount)+')' : '');
+    if (document.getElementById('fs-payment')?.value === 'mixed') FieldModule.onMixedAmtChange();
   },
 
   processFieldSale: async () => {
-    let total = 0, pax = 0;
-    const paxList = [];
-    const FARE_LABELS = { adult:'성인', youth:'청소년', child:'어린이', senior:'경로', free:'무료' };
-    Object.entries(FieldModule._fsFares).forEach(([id,f]) => {
-      total += f.count * f.price;
-      pax   += f.count;
-      if (f.count > 0) paxList.push(`${FARE_LABELS[id]||id} ${f.count}명`);
-    });
-    if (pax === 0) { Utils.toast('인원을 선택해주세요', 'warning'); return; }
-
+    if (FieldModule._fsPosting) return;
+    const quote = FieldModule._fsQuote;
+    if (!quote) return Utils.toast('인원과 결제 금액을 먼저 확인해 주세요.', 'warning');
+    const {pax,total,subtotal,lines} = quote;
     const method  = document.getElementById('fs-payment')?.value || 'cash';
     const name    = document.getElementById('fs-name')?.value?.trim() || '현장판매';
     const phone   = document.getElementById('fs-phone')?.value?.trim() || '-';
     const roundEl = document.getElementById('fs-round');
     const round   = roundEl?.value || '';
-    const roundTime = roundEl?.options[roundEl?.selectedIndex]?.dataset?.time || round || '-';
-    const today   = Utils.today ? Utils.today() : new Date().toISOString().slice(0,10);
-
-    if (!round) { Utils.toast('회차를 선택해주세요', 'warning'); return; }
+    const option = roundEl?.selectedOptions[0];
+    if (!round || !option || option.disabled) return Utils.toast('판매 가능한 회차를 선택해 주세요.', 'warning');
+    const reference = (document.getElementById('fs-reference')?.value || '').trim();
+    const requiresReference = ['card','transfer','mixed'].includes(method);
+    if (!document.getElementById('fs-collected')?.checked || (method === 'free' ? total !== 0 : total <= 0))
+      return Utils.toast('결제수단과 수납 확인란을 확인해 주세요.', 'warning');
+    if (requiresReference && (reference.length < 4 || reference.length > 80))
+      return Utils.toast('실제 승인번호 또는 거래 참조번호를 4~80자로 입력해 주세요.', 'warning');
 
     // 복합결제 검증
     let cashAmt = 0, cardAmt = 0;
@@ -972,8 +968,8 @@ const FieldModule = {
         Utils.toast(`복합결제 금액 오류: 현금(${Utils.money(cashAmt)}) + 카드(${Utils.money(cardAmt)}) ≠ 합계(${Utils.money(total)})`, 'error');
         return;
       }
-      if (cashAmt < 0 || cardAmt < 0) {
-        Utils.toast('복합결제 금액은 0 이상이어야 합니다', 'error');
+      if (cashAmt < 0 || cardAmt <= 0) {
+        Utils.toast('복합결제는 카드 수납액을 입력해야 합니다', 'error');
         return;
       }
     } else if (method === 'cash') {
@@ -986,31 +982,33 @@ const FieldModule = {
     const PAY_LABELS = { cash:'현장현금', card:'현장카드', mixed:'복합결제', transfer:'계좌이체', free:'무료/초대권' };
     const payLabel = PAY_LABELS[method] || method;
 
-    Utils.closeModal();
+    const submit = document.getElementById('fs-submit');
+    if (submit) submit.disabled = true;
+    FieldModule._fsPosting = true;
     Utils.loading(true);
-
-    const regionId = Store.get('user')?.region || 'buyeo';
-    const res = await API.post('/api/reservations', {
-      regionId,
-      scheduleId: round,
-      date: today,
-      time: roundTime,
-      channel: 'onsite',
-      type: 'onsite',
-      paymentStatus: 'paid',
-      totalAmount: total,
-      adultCount: pax,
-      childCount: 0,
-      infantCount: 0,
-      seniorCount: 0,
-      name, phone,
-      paymentMethod: method === 'mixed' ? 'mixed' : method,
-      payMethod: payLabel,
-      payment_splits: method === 'mixed' ? { cash: cashAmt, card: cardAmt } : null,
-    });
-    Utils.loading(false);
-
+    let res;
+    try {
+      res = await API.post('/api/reservations', {
+        regionId: FieldModule._fsRegion,
+        scheduleId: round, date: FieldModule._fsDate,
+        channel: 'onsite', type: 'onsite',
+        paymentStatus: 'paid', totalAmount: total, originalPrice: subtotal,
+        onsiteFareLines: lines, pax,
+        paymentConfirmation: {verified:true,amount:total,...(requiresReference ? {reference} : {})},
+        name, phone,
+        paymentMethod: method === 'mixed' ? 'mixed' : method,
+        payMethod: payLabel,
+        payment_splits: method === 'mixed' ? { cash: cashAmt, card: cardAmt } : null,
+      });
+    } catch {
+      res = {success:false,error:'수납 등록 결과를 확인하지 못했습니다. 예약 목록을 확인해 주세요.'};
+    } finally {
+      FieldModule._fsPosting = false;
+      if (submit) submit.disabled = false;
+      Utils.loading(false);
+    }
     if (res.success) {
+      Utils.closeModal();
       // DB에 저장됨 — localStorage 불필요
       const reservationNo = res.data.reservationNo || res.data.id;
       const splitMsg = method === 'mixed'
@@ -1260,13 +1258,7 @@ const FieldModule = {
       </div>`, { size: 'max-w-xs' });
   },
 
-  // 실시간 업데이트 시뮬레이션
-  initRealtime: () => {
-    // 실제 구현 시 WebSocket 또는 SSE 연결
-    setInterval(() => {
-      // 좌석 현황 업데이트 시뮬레이션
-    }, 30000);
-  },
+
 };
 
 window.FieldModule = FieldModule;

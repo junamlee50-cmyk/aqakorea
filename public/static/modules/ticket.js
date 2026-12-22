@@ -88,7 +88,7 @@ ${BookingState.testBanner()}
         </div>
         <div class="flex justify-between items-center py-2 border-b border-gray-100">
           <span class="text-gray-500 text-sm">회차</span>
-          <span class="font-bold text-navy-800">${r.scheduleLabel || (r.time ? r.time + ' 출발' : '-')}</span>
+          <span class="font-bold text-navy-800">${Utils.escHtml(r.scheduleLabel || ((r.scheduleTime || r.time) ? (r.scheduleTime || r.time) + ' 출발' : '회차 시간 확인 필요'))}</span>
         </div>
         <div class="flex justify-between items-center py-2 border-b border-gray-100">
           <span class="text-gray-500 text-sm">예약자</span>
@@ -104,7 +104,7 @@ ${BookingState.testBanner()}
             (() => {
               const pd = r.paxDetail || [];
               if (pd.length > 0) return pd.map(p=>{
-                const l=p.type==='adult'?'성인':p.type==='child'?'소아':p.type==='infant'?'유아':p.type==='senior'?'경로':p.type;
+                const l=Utils.fareLabel(p.type);
                 return l+' '+p.count+'명';
               }).join(' / ');
               return (r.pax||1)+'명';

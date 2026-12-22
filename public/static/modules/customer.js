@@ -302,8 +302,8 @@ ${window.__PAGE_DATA__?.searchIntro || ''}
       ${[
         {icon:'📱',t:'모바일 QR 탑승권',d:'예약 확정 후 QR 조회. 현장 직원에게 제시'},
         {icon:'🎫',t:'QR 손목밴드 발급',d:'현장 도착 후 QR 손목밴드로 탑승 완료'},
-        {icon:'🏦',t:'지역 법인 직접 결제',d:'각 지역 운영 법인에 직접 결제, 안전한 정산'},
-        {icon:'🌊',t:'날씨 실시간 안내',d:'기상 악화 시 즉시 알림 및 전액 환불'},
+        {icon:'🏦',t:'지역 법인 직접 결제',d:'예약 전 해당 지역의 판매자 정보 확인'},
+        {icon:'🌊',t:'날씨 실시간 안내',d:'운휴 시 일정 변경과 환불 문의 안내'},
       ].map(f => `
       <div class="text-center p-6">
         <div class="text-5xl mb-4">${f.icon}</div>
@@ -472,9 +472,10 @@ ${Footer.render()}
 
   // ── 지역별 예약 페이지 ──────────────────────────────────────
   regionPage: async (regionId) => {
-    const [regRes, schRes] = await Promise.all([
+    const [regRes, schRes, terms] = await Promise.all([
       API.get(`/api/regions/${regionId}`),
       API.get(`/api/schedules/${regionId}`),
+      CustomerPages._fetchTerms(),
     ]);
     if (!regRes.success) return CustomerPages._404();
     const region = regRes.data;
@@ -489,9 +490,9 @@ ${Footer.render()}
 
     // 스케줄을 기본 정보 형태로 변환 (날짜별 잔여석은 _getAvailableSchedules로 조회)
     const _baseSchedules = apiSchedules.map(s => {
-      const cap38 = s.capacity || 38;
-      const onl = s.onlineCapacity || Math.ceil(cap38 * 0.7);
-      const off = s.offlineCapacity || (cap38 - onl);
+      const cap38 = s.capacity ?? 0;
+      const onl = s.onlineCapacity ?? 0;
+      const off = s.offlineCapacity ?? 0;
       return {
         id: s.id || `${regionId}-${(s.time||'').replace(':','')}`,
         time: s.time || '-',
@@ -517,21 +518,23 @@ ${Footer.render()}
         const avMap = {};
         avRes.data.forEach(a => { avMap[a.id] = a; });
         // 날짜 요일 필터
-        const dow = new Date(date).getDay();
+        const dow = new Date(date+'T12:00:00Z').getUTCDay();
         const dowKo = ['일','월','화','수','목','금','토'][dow];
         return _baseSchedules
           .filter(s => {
             if ((s.startDate && date < s.startDate) || (s.endDate && date > s.endDate)) return false;
             if (!s.days || !s.days.length) return true;
-            return s.days.includes(dowKo) || s.days.includes(String(dow));
+            return s.days.includes(dowKo) || s.days.map(String).includes(String(dow)) || s.days.includes(['sun','mon','tue','wed','thu','fri','sat'][dow]);
           })
           .map(s => {
             const av = avMap[s.id];
-            if (!av || !Number.isFinite(av.available) || av.available <= 0 || !['active','available'].includes(av.status)) return { ...s, available: 0, status: 'soldout' };
+            const available = av?.onlineAvailable ?? av?.available;
+            if (!av || !Number.isFinite(available) || available <= 0 || !['active','available'].includes(av.status)) return { ...s, available: 0, status: 'soldout' };
             return {
               ...s,
+              online: av.onlineCapacity ?? s.online, offline: av.offlineCapacity ?? s.offline,
               onlineBooked: av.onlineBooked,
-              available: av.available,
+              available,
               totalBooked: av.totalBooked,
               status: av.status === 'soldout' ? 'soldout' : (av.status === 'online_full' ? 'soldout' : 'active'),
             };
@@ -575,7 +578,7 @@ ${Footer.render()}
 
     setTimeout(() => {
       Navbar.init();
-      CustomerPages.initRegionPage(region, schedules);
+      CustomerPages.initRegionPage(region, schedules, terms.refundPolicy);
       // 해당 지역 팝업 + 전체 팝업 표시
       PopupManager.show(regionId);
     }, 100);
@@ -639,12 +642,39 @@ ${noticeBannerHtml}
         </div>
       </div>
 
+      <!-- 인원/요금 선택 -->
+      <div class="bg-white rounded-2xl p-4 sm:p-6 shadow-sm" id="fare-section">
+        <h2 class="font-bold text-navy-800 text-lg mb-4">👥 인원 선택</h2>
+        <div id="fare-list">
+          ${(region.fares||[]).filter(f=>f.status==='active').map(f => `
+          <div class="fare-row" id="fare-${f.id}">
+            <div>
+              <div class="font-medium text-navy-800">${f.label}</div>
+              <div class="text-sm text-gray-500">${Utils.money(f.price)}</div>
+            </div>
+            <div class="fare-counter">
+              <button class="counter-btn" onclick="CustomerPages.changeFare('${f.id}', -1)" disabled>−</button>
+              <span class="counter-num" id="cnt-${f.id}">0</span>
+              <button class="counter-btn" onclick="CustomerPages.changeFare('${f.id}', 1)">+</button>
+            </div>
+          </div>`).join('')}
+        </div>
+        <div id="fare-hint-box" class="mt-4 p-3 bg-yellow-50 rounded-xl text-xs text-yellow-800">
+          <i class="fas fa-info-circle mr-1"></i> 요금 정보를 업데이트 중입니다...
+        </div>
+      </div>
+
       <!-- 특별할인 선택 - API 기반 동적 렌더링 -->
       <div class="bg-white rounded-2xl p-4 sm:p-6 shadow-sm" id="special-section" style="display:none">
         <h2 class="font-bold text-navy-800 text-lg mb-4">🎫 특별할인 <span class="text-xs font-normal text-gray-500">(해당자만 / 현장 서류 확인 필수)</span></h2>
         <div id="special-discount-list" class="space-y-2">
           <div class="text-sm text-gray-400 text-center py-4">특별할인 정보를 불러오는 중...</div>
         </div>
+        <p id="discount-rule" role="status" class="mt-2 text-sm text-gray-600">경로·지역민은 이미 할인된 요금으로, 추가 할인 대상에서 제외됩니다.</p>
+        <label id="beneficiary-row" hidden class="text-sm text-gray-700">
+          본인 할인 대상자
+          <select id="discount-passenger" class="w-full mt-1 border rounded-lg px-3 py-2 bg-white" onchange="CustomerPages.updateSummary()"></select>
+        </label>
         <!-- 다자녀 인원 입력 (필요 시 표시) -->
         <div id="multi-child-input" class="hidden mt-2 space-y-2 border-t pt-3">
           <div class="text-xs text-gray-500 mb-2">고등학생 이하 자녀만 해당 (합계 3명 이상)</div>
@@ -669,28 +699,6 @@ ${noticeBannerHtml}
             </select>
           </div>
           <div class="text-xs rounded-lg px-3 py-2" id="multi-child-preview" style="background:#eff6ff;color:#1e40af;"></div>
-        </div>
-      </div>
-
-      <!-- 인원/요금 선택 -->
-      <div class="bg-white rounded-2xl p-4 sm:p-6 shadow-sm" id="fare-section">
-        <h2 class="font-bold text-navy-800 text-lg mb-4">👥 인원 선택</h2>
-        <div id="fare-list">
-          ${(region.fares||[]).filter(f=>f.status==='active').map(f => `
-          <div class="fare-row" id="fare-${f.id}">
-            <div>
-              <div class="font-medium text-navy-800">${f.label}</div>
-              <div class="text-sm text-gray-500">${Utils.money(f.price)}</div>
-            </div>
-            <div class="fare-counter">
-              <button class="counter-btn" onclick="CustomerPages.changeFare('${f.id}', -1)" disabled>−</button>
-              <span class="counter-num" id="cnt-${f.id}">0</span>
-              <button class="counter-btn" onclick="CustomerPages.changeFare('${f.id}', 1)">+</button>
-            </div>
-          </div>`).join('')}
-        </div>
-        <div id="fare-hint-box" class="mt-4 p-3 bg-yellow-50 rounded-xl text-xs text-yellow-800">
-          <i class="fas fa-info-circle mr-1"></i> 요금 정보를 업데이트 중입니다...
         </div>
       </div>
 
@@ -812,6 +820,7 @@ ${noticeBannerHtml}
             <div class="w-6 h-6 bg-cyan-500 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0">4</div>
             <h3 class="font-semibold text-navy-800 text-sm">약관 동의</h3>
           </div>
+          <div class="mb-3 whitespace-pre-line text-sm text-gray-700"><strong>환불규정</strong><p id="booking-refund-terms">${Utils.escHtml(terms.refundPolicy || Refund.unavailable)}</p></div>
           <div class="pl-8 space-y-2.5">
             ${[
               {id:'agree1',label:'안전수칙 확인 및 구명조끼 착용 의무 동의',req:true},
@@ -828,7 +837,8 @@ ${noticeBannerHtml}
               <button onclick="CustomerPages.checkAll()" class="text-cyan-600 text-sm font-medium hover:underline">
                 <i class="fas fa-check-double mr-1"></i>전체 동의
               </button>
-              <button onclick="Utils.modal(CustomerPages.termsModal())" class="text-gray-400 text-sm hover:text-gray-600 underline">약관 상세보기</button>
+              <button type="button" onclick="CustomerPages.termsModal()" class="text-gray-500 text-sm underline">약관 상세보기</button>
+              <button type="button" onclick="CustomerPages.refundModal()" class="text-blue-700 text-sm underline">환불규정 보기</button>
             </div>
           </div>
         </div>
@@ -852,7 +862,7 @@ ${noticeBannerHtml}
           </div>
           <div id="group-discount-area"></div>
           <div class="text-xs text-white/40 mb-4">
-            실제 판매자: ${region.company?.name || '-'}<br>
+            실제 판매자: ${Utils.escHtml(Utils.sellerName(region))}<br>
             PG: ${region.pgMerchant?.merchantId || '-'}
           </div>
           <button onclick="CustomerPages.goPayment('${regionId}')" class="btn-ocean btn-xl" id="pay-btn">
@@ -1104,11 +1114,18 @@ ${Footer.render()}
   _state: { date: '', scheduleId: '', fares: {}, source: '', regionId: '' },
   _allSchedules: [], // 날짜별 필터링을 위한 전체 회차 목록 저장
 
-  initRegionPage: (region, schedules) => {
+  initRegionPage: (region, schedules, refundTermsText) => {
+    CustomerPages._state.refundTermsText = typeof refundTermsText === 'string' && refundTermsText ? refundTermsText : undefined;
     CustomerPages._state.date = '';
     CustomerPages._state.scheduleId = '';
     CustomerPages._state.regionId = region.id;
+    CustomerPages._state.source = '';
     CustomerPages._state.fares = {};
+    CustomerPages._specialDiscounts = [];
+    CustomerPages._state.groupDiscount = CustomerPages._state.specialDiscount = null;
+    CustomerPages._state.quotePending = false;
+    CustomerPages._state.restoring = false;
+    CustomerPages._state.quoteNumber = (CustomerPages._state.quoteNumber || 0) + 1;
 
     // ★ 페이지 초기화 시 전달받은 schedules를 그대로 사용
     //   (regionPage()에서 이미 API+localStorage 병합 완료된 상태)
@@ -1117,12 +1134,34 @@ ${Footer.render()}
     console.log(`[AMK DEBUG] initRegionPage: region=${regionId}, 전체회차=${schedules.length}개, 시간=[${schedules.map(s=>s.time).join(',')}]`);
     // 활성 요금만 _state에 저장 (서버가 이미 필터링했지만 이중 체크)
     (region.fares || []).filter(f => f.status !== 'inactive').forEach(f => {
-      CustomerPages._state.fares[f.id] = { count: 0, price: f.price, label: f.label, type: f.type };
+      CustomerPages._state.fares[f.id] = { id: f.id, count: 0, price: Number(f.price), label: f.label, type: f.type };
     });
     CustomerPages.renderCalendar(new Date());
 
     // 특별할인 API 로드 → #special-section 동적 렌더링
-    CustomerPages._loadSpecialDiscounts(regionId, region);
+    const discountsReady = CustomerPages._loadSpecialDiscounts(regionId, region);
+    const cart = Store.get('cart');
+    const draft = Store.get('bookingDraft');
+    if (cart && cart.regionId === regionId && draft) {
+      // A previous amount cannot be submitted via browser Forward after editing.
+      Store.set('cart', null);
+      Store.set('bookingDraft', null);
+      const form = document.getElementById('form-section');
+      CustomerPages._state.restoring = true;
+      if (form) form.inert = true;
+      CustomerPages._restoreBooking(cart, draft, discountsReady)
+        .catch(() => {
+          if (form !== document.getElementById('form-section')) return;
+          CustomerPages._state.scheduleId = '';
+          Utils.toast('회차와 요금을 다시 확인해 주세요.', 'warning');
+        })
+        .finally(() => {
+          if (form === document.getElementById('form-section')) {
+            CustomerPages._state.restoring = false;
+            if (form) form.inert = false;
+          }
+        });
+    }
 
     // FAQ 로드
     API.get(`/api/faq?region=${region.id}`).then(res => {
@@ -1154,6 +1193,7 @@ ${Footer.render()}
       apiError = true;
     }
 
+    if (sectionEl !== document.getElementById('special-section')) return;
     // API 오류 시: 영역 숨김 + 안내 없음 (default 사용 안 함)
     if (apiError) {
       sectionEl.style.display = 'none';
@@ -1174,8 +1214,8 @@ ${Footer.render()}
       const isMultiChild = s.id === 'sd-multi-child';
       const emoji = s.name.includes('군인') ? '🪧' : s.name.includes('경찰') ? '👮' : s.name.includes('소방') ? '🚒' : s.name.includes('다자녀') ? '👨\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66' : '✨';
       return `
-        <label class="flex items-start gap-3 p-3 bg-white rounded-xl border border-gray-200 cursor-pointer hover:border-blue-300 transition" onclick="CustomerPages.onSpecialDiscountChange()">
-          <input type="radio" name="special_discount" value="${s.id}" class="accent-indigo-500 mt-0.5 flex-shrink-0" ${isMultiChild ? 'data-multi-child="1"' : ''}>
+        <label class="flex items-start gap-3 p-3 bg-white rounded-xl border border-gray-200 cursor-pointer hover:border-blue-300 transition">
+          <input type="radio" name="special_discount" onchange="CustomerPages.onSpecialDiscountChange()" value="${s.id}" class="accent-indigo-500 mt-0.5 flex-shrink-0" ${isMultiChild ? 'data-multi-child="1"' : ''}>
           <div class="flex-1">
             <div class="font-medium text-sm">${emoji} ${s.name}
               <span class="ml-2 text-xs font-bold text-blue-700">${s.discount_type==='rate' ? s.discount_value+'% 할인' : Utils.money(s.discount_value)+' 할인'}</span>
@@ -1187,10 +1227,11 @@ ${Footer.render()}
     }).join('');
 
     listEl.innerHTML = sdHtml + `
-      <label class="flex items-center gap-2 p-2 bg-gray-50 rounded-lg border border-gray-200 cursor-pointer" onclick="CustomerPages.onSpecialDiscountChange()">
-        <input type="radio" name="special_discount" value="" checked class="accent-gray-400"> <span class="text-sm text-gray-500">해당 없음</span>
+      <label class="flex items-center gap-2 p-2 bg-gray-50 rounded-lg border border-gray-200 cursor-pointer">
+        <input type="radio" name="special_discount" onchange="CustomerPages.onSpecialDiscountChange()" value="" checked class="accent-gray-400"> <span class="text-sm text-gray-500">해당 없음</span>
       </label>`;
 
+    CustomerPages._syncDiscountChoices(CustomerPages._seats(), !!CustomerPages._state.groupDiscount);
     // hint box 업데이트
     const hintEl = document.getElementById('fare-hint-box');
     if (hintEl) {
@@ -1246,7 +1287,7 @@ ${Footer.render()}
       const listEl = document.getElementById('schedule-list');
       if (listEl) listEl.innerHTML = '<div class="col-span-2 text-center py-4 text-gray-400 text-sm"><i class="fas fa-spinner fa-spin mr-2"></i>잔여석 확인중...</div>';
       const liveSchedules = await window._getAvailableSchedules(dateStr);
-      if (CustomerPages._state.date !== dateStr) return;
+      if (CustomerPages._state.date !== dateStr || listEl !== document.getElementById('schedule-list')) return;
       CustomerPages._allSchedules = liveSchedules;
     }
     CustomerPages.renderSchedulesByDate(dateStr);
@@ -1325,25 +1366,60 @@ ${Footer.render()}
     if (el) el.textContent = f.count;
     const minusBtn = document.querySelector(`#fare-${fareId} .counter-btn`);
     if (minusBtn) minusBtn.disabled = f.count <= 0;
+    const target = document.getElementById('discount-passenger');
+    if (target) target.value = '';
+    // Do not transfer an already chosen self discount to a different passenger.
+    if (Number.isInteger(CustomerPages._state.specialDiscount?.passengerIndex)) {
+      const none = document.querySelector('input[name="special_discount"][value=""]');
+      if (none) none.checked = true;
+    }
     CustomerPages.updateSummary();
     CustomerPages.renderPassengersForm();
+  },
+
+  _seats: () => Object.entries(CustomerPages._state.fares).flatMap(([fareId, f]) =>
+    Array.from({length:f.count}, () => ({...f, fareId}))).map((f, index) => ({
+      ...f, index, eligible: !['senior','elder','local'].includes(f.type)
+    })),
+
+  _syncDiscountChoices: (seats, group) => {
+    const eligible = seats.filter(p => p.eligible);
+    const blocked = !eligible.length || group;
+    const radios = [...document.querySelectorAll('input[name="special_discount"]')];
+    for (const radio of radios) {
+      radio.disabled = !!radio.value && blocked;
+      radio.closest('label')?.classList.toggle('opacity-50', radio.disabled);
+    }
+    if (blocked) {
+      const none = radios.find(r => !r.value);
+      if (none) none.checked = true;
+      document.getElementById('multi-child-input')?.classList.add('hidden');
+    }
+    const note = document.getElementById('discount-rule');
+    if (note) note.textContent = !seats.length ? '인원을 먼저 선택해 주세요. 경로·지역민 요금은 추가 할인에서 제외됩니다.'
+      : group ? '단체할인과 특별할인은 중복되지 않습니다. 경로·지역민은 단체할인 금액에서도 제외됩니다.'
+      : !eligible.length ? '경로·지역민은 이미 할인된 요금으로 특별할인을 추가할 수 없습니다.'
+      : '경로·지역민 요금은 추가 할인에서 제외됩니다. 할인 대상은 현장에서 증빙을 확인합니다.';
+    const selected = radios.find(r => r.checked && !r.disabled);
+    const sd = CustomerPages._specialDiscounts?.find(item => item.id === selected?.value);
+    const show = seats.length > 1 && sd?.target_type === 'self' && sd.id !== 'sd-multi-child';
+    const row = document.getElementById('beneficiary-row');
+    const select = document.getElementById('discount-passenger');
+    if (row && select) {
+      row.hidden = !show;
+      const previous = select.value;
+      select.innerHTML = '<option value="">할인받는 분을 선택해 주세요</option>' + eligible.map(p =>
+        `<option value="${p.index}">${p.index+1}번 · ${Utils.escHtml(p.label)} (${Utils.money(p.price)})</option>`).join('');
+      if (show && eligible.some(p => String(p.index) === previous)) select.value = previous;
+    }
   },
 
   // 탑승자 전원 입력 폼 동적 생성
   renderPassengersForm: () => {
     const container = document.getElementById('passengers-container');
     if (!container) return;
-    const fares = CustomerPages._state.fares;
-    let pax = 0;
-    // 탑승자 목록 구성 (fareId + label 기준)
-    const paxList = [];
-    Object.values(fares).forEach(f => {
-      for (let i = 0; i < (f.count||0); i++) {
-        paxList.push({ label: f.label, fareId: f.id || '' });
-      }
-    });
-    pax = paxList.length;
-
+    const paxList = CustomerPages._seats();
+    const pax = paxList.length;
     if (pax === 0) {
       container.innerHTML = '<p class="text-sm text-gray-400 text-center py-4"><i class="fas fa-arrow-up mr-1"></i>위에서 탑승 인원을 먼저 선택해주세요</p>';
       return;
@@ -1352,7 +1428,8 @@ ${Footer.render()}
     // 기존 입력값 보존
     const saved = {};
     container.querySelectorAll('.passenger-card').forEach((card, idx) => {
-      saved[idx] = {
+      saved[card.dataset.seat] = {
+        band: card.querySelector('.pax-band')?.value || '',
         name: card.querySelector('.pax-name')?.value || '',
         birth: card.querySelector('.pax-birth')?.value || '',
         gender: card.querySelector('.pax-gender')?.value || '',
@@ -1360,21 +1437,33 @@ ${Footer.render()}
       };
     });
 
+    const ordinal = new Map();
     const html = paxList.map((p, idx) => {
+      ordinal.set(p.fareId, (ordinal.get(p.fareId) || 0) + 1);
+      const seatKey = p.fareId + ':' + ordinal.get(p.fareId);
       const isFirst = idx === 0;
-      const sv = saved[idx] || {};
+      const sv = saved[seatKey] || {};
       return `
-        <div class="passenger-card border border-gray-100 rounded-xl p-4 mb-3 bg-gray-50">
+        <div data-seat="${Utils.escHtml(seatKey)}" data-fare-id="${Utils.escHtml(p.fareId)}" class="passenger-card border border-gray-100 rounded-xl p-4 mb-3 bg-gray-50">
           <div class="flex items-center gap-2 mb-3">
             <span class="w-5 h-5 bg-cyan-500 rounded-full text-white text-xs flex items-center justify-center font-bold flex-shrink-0">${idx+1}</span>
             <span class="text-sm font-medium text-gray-700">${isFirst ? '예약자 (대표 탑승자)' : `탑승자 ${idx+1}`}</span>
-            <span class="text-xs text-gray-400 bg-white px-2 py-0.5 rounded-full border">${p.label}</span>
+            <span class="pax-label text-xs text-gray-600 bg-white px-2 py-0.5 rounded-full border">${Utils.escHtml(p.label)}</span>
           </div>
+          ${['local','group'].includes(p.type) ? `
+          <label class="block text-xs text-gray-600 mb-2">탑승자 구분 (팔찌 표시용 · 요금은 그대로입니다)
+            <select class="pax-band w-full border rounded-lg px-3 py-2 bg-white" required>
+              <option value="">선택해 주세요</option>
+              <option value="adult" ${sv.band==='adult'?'selected':''}>성인</option>
+              <option value="teen" ${sv.band==='teen'?'selected':''}>청소년</option>
+              <option value="child" ${sv.band==='child'?'selected':''}>어린이</option>
+            </select>
+          </label>` : ''}
           <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
             <div class="col-span-2 md:col-span-1">
               <label class="block text-xs text-gray-500 mb-0.5">성명 <span class="text-red-400">*</span></label>
               <input type="text" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" onpointerdown="this.removeAttribute('readonly')" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" name="pax-name-${idx}" class="pax-name w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-cyan-400 outline-none bg-white"
-                placeholder="${isFirst?'예약자 실명':'탑승자 실명'}" value="${sv.name||''}">
+                placeholder="${isFirst?'예약자 실명':'탑승자 실명'}" value="${Utils.escHtml(sv.name)}">
             </div>
             <div>
               <label class="block text-xs text-gray-500 mb-0.5">생년월일 <span class="text-red-400">*</span></label>
@@ -1433,20 +1522,28 @@ ${Footer.render()}
 
 
   updateSummary: async () => {
-    const fares = CustomerPages._state.fares;
-    let total = 0, pax = 0;
-    Object.values(fares).forEach(f => { total += (f.count||0)*f.price; pax += (f.count||0); });
+    const state = CustomerPages._state;
+    const seq = state.quoteNumber = (state.quoteNumber || 0) + 1;
+    const seats = CustomerPages._seats();
+    const pax = seats.length;
+    const eligible = seats.filter(p => p.eligible);
+    const total = seats.reduce((sum, p) => sum + p.price, 0);
+    const base = eligible.reduce((sum, p) => sum + p.price, 0);
+    state.quotePending = true;
+    state.groupDiscount = state.specialDiscount = null;
+    CustomerPages._syncDiscountChoices(seats, false);
 
     // 단체 할인 실시간 계산
     let finalTotal = total;
     let discountHtml = '';
     try {
-      if (pax > 0 && total > 0) {
-        const res = await fetch(`/api/settings/group-discount/calculate?pax=${pax}&price=${total}`);
+      if (pax > 0 && base > 0) {
+        const res = await fetch(`/api/settings/group-discount/calculate?pax=${pax}&price=${base}`);
         const data = await res.json();
+        if (seq !== state.quoteNumber) return;
         if (data.success && data.isGroupDiscount) {
-          finalTotal = data.finalPrice;
-          CustomerPages._state.groupDiscount = data;
+          finalTotal = total - data.discountAmount;
+          state.groupDiscount = {...data, finalPrice:finalTotal};
           discountHtml = `
             <div id="group-discount-badge" style="margin-top:6px;padding:6px 10px;background:#ecfdf5;border:1px solid #6ee7b7;border-radius:8px;font-size:12px;color:#065f46;display:flex;justify-content:space-between;align-items:center;">
               <span>🎉 단체 할인 (${data.discountLabel})</span>
@@ -1458,6 +1555,8 @@ ${Footer.render()}
       }
     } catch(e) { /* 할인 API 오류 시 무시 */ }
 
+    if (seq !== state.quoteNumber) return;
+    CustomerPages._syncDiscountChoices(seats, !!state.groupDiscount);
     // 특별할인 — 단체할인과 중복 불가
     const specialType = document.querySelector('input[name="special_discount"]:checked')?.value || '';
     if (CustomerPages._state.groupDiscount) {
@@ -1479,7 +1578,7 @@ ${Footer.render()}
       const totalChildCount = youthCount + childCount2;
       const parentCount = Math.min(2, parseInt(document.getElementById('inp-parent-count')?.value || '2'));
       const preview = document.getElementById('multi-child-preview');
-      const sdRate = sdIsMultiChild ? (selectedSd.discount_value || 20) : 20;
+      const sdRate = Number(selectedSd.discount_value);
 
       if (totalChildCount < 3) {
         CustomerPages._state.specialDiscount = null;
@@ -1503,7 +1602,7 @@ ${Footer.render()}
         const discountPersons = eligibleParent + eligibleYouth + eligibleChild;
         const normalPersons = Math.max(0, pax - discountPersons);
         finalTotal = finalTotal - sdAmount;
-        CustomerPages._state.specialDiscount = { type: specialType, rate: sdRate, amount: sdAmount, familyCount: discountPersons, isUniform: false };
+        CustomerPages._state.specialDiscount = { type: specialType, rate: sdRate, amount: sdAmount, familyCount: discountPersons, isUniform: false, counts:{adult:eligibleParent,youth:eligibleYouth,child:eligibleChild} };
         const overMsg = normalPersons > 0 ? ` / 정상요금 ${normalPersons}명` : '';
         const noteStr = `부모${eligibleParent}+청소년${eligibleYouth}+어린이${eligibleChild}=${discountPersons}명${overMsg}`;
         discountHtml += `
@@ -1524,30 +1623,29 @@ ${Footer.render()}
     } else if (specialType && selectedSd) {
       const sdRate = selectedSd.discount_type === 'rate' ? selectedSd.discount_value : null;
       const sdAmountFixed = selectedSd.discount_type === 'amount' ? selectedSd.discount_value : null;
-      const targetAll = selectedSd.target_type === 'self' ? false : true; // 'family': 전원, 'self': 본인 1명
-      let sdAmount, discountPersons, familyNote;
-      if (targetAll) {
-        discountPersons = pax;
-        sdAmount = sdRate ? Math.floor(finalTotal * sdRate / 100) : Math.min(sdAmountFixed, finalTotal);
-        familyNote = ` (전원 ${pax}명)`;
+      const targetAll = selectedSd.target_type !== 'self';
+      const choice = document.getElementById('discount-passenger')?.value;
+      const chosen = pax === 1 ? 0 : (choice ? Number(choice) : null);
+      const targets = targetAll ? eligible : eligible.filter(p => p.index === chosen);
+      if (!targets.length) {
+        discountHtml += '<p class="text-sm text-amber-700">본인 할인을 받을 탑승자를 선택해 주세요.</p>';
       } else {
-        discountPersons = 1;
-        const perPerson = pax > 0 ? Math.round(finalTotal / pax) : finalTotal;
-        sdAmount = sdRate ? Math.floor(perPerson * sdRate / 100) : Math.min(sdAmountFixed, perPerson);
-        familyNote = ' (본인 1명)';
+        const amount = targets.reduce((sum, p) => sum + p.price, 0);
+        const sdAmount = Math.floor(sdRate != null ? amount * sdRate / 100 : Math.min(sdAmountFixed, amount));
+        const familyNote = targetAll ? ` (대상 ${targets.length}명)` : ` (${chosen+1}번 본인)`;
+        finalTotal -= sdAmount;
+        state.specialDiscount = { type: specialType, rate: sdRate, amount: sdAmount, familyCount: targets.length,
+          isUniform:targetAll, passengerIndex:targetAll ? null : chosen };
+        const rateLabel = sdRate != null ? `${sdRate}%` : Utils.money(sdAmountFixed);
+        discountHtml += `
+          <div style="margin-top:4px;padding:6px 10px;background:#eff6ff;border:1px solid #93c5fd;border-radius:8px;font-size:12px;color:#1e40af;display:flex;justify-content:space-between;align-items:center;">
+            <span>${selectedSd.name} 할인 ${rateLabel}${familyNote} <span style="color:#f59e0b;font-size:11px;">⚠️현장확인</span></span>
+            <span style="font-weight:700;">-₩${Utils.num(sdAmount)}</span>
+          </div>`;
       }
-      finalTotal = finalTotal - sdAmount;
-      CustomerPages._state.specialDiscount = { type: specialType, rate: sdRate, amount: sdAmount, familyCount: discountPersons, isUniform: targetAll };
-      const rateLabel = sdRate ? `${sdRate}%` : Utils.money(sdAmountFixed);
-      discountHtml += `
-        <div style="margin-top:4px;padding:6px 10px;background:#eff6ff;border:1px solid #93c5fd;border-radius:8px;font-size:12px;color:#1e40af;display:flex;justify-content:space-between;align-items:center;">
-          <span>${selectedSd.name} 할인 ${rateLabel}${familyNote} <span style="color:#f59e0b;font-size:11px;">⚠️현장확인</span></span>
-          <span style="font-weight:700;">-₩${Utils.num(sdAmount)}</span>
-        </div>`;
-    } else {
-      CustomerPages._state.specialDiscount = null;
     }
     } // end groupDiscount check
+    state.quotePending = false;
 
     const sumTotal = document.getElementById('sum-total');
     const sumPax   = document.getElementById('sum-pax');
@@ -1565,7 +1663,11 @@ ${Footer.render()}
     const payBtn = document.getElementById('pay-btn');
     const selectedSd2 = (CustomerPages._specialDiscounts||[]).find(s=>s.id===document.querySelector('input[name="special_discount"]:checked')?.value);
     const multiChildType = selectedSd2?.id === 'sd-multi-child';
-    if (multiChildType && payBtn) {
+    if (payBtn && specialType && !state.specialDiscount && !multiChildType) {
+      payBtn.disabled = true;
+      payBtn.style.opacity = '0.4';
+      payBtn.title = '본인 할인을 받을 탑승자를 선택해 주세요.';
+    } else if (multiChildType && payBtn) {
       const yc = parseInt(document.getElementById('inp-youth-count')?.value||'0');
       const cc = parseInt(document.getElementById('inp-child-count')?.value||'0');
       const pc = Math.min(2, parseInt(document.getElementById('inp-parent-count')?.value||'2'));
@@ -1591,6 +1693,7 @@ ${Footer.render()}
     } else if (payBtn) {
       payBtn.disabled = false;
       payBtn.style.opacity = '1';
+      payBtn.title = '';
     }
   },
 
@@ -1609,13 +1712,13 @@ ${Footer.render()}
   },
 
   _fetchTerms: async () => {
-    // 서버 DB 약관 우선 (/api/settings/terms), fallback = localStorage
+    // 환불규정은 서버에 게시된 내용만 안내합니다.
     try {
       const r = await API.get('/api/settings/terms');
       const data = r.data;
-      if (data && typeof data === 'object') return data;
+      if (r.success && data && typeof data === 'object') return data;
     } catch(e) {}
-    return Settings.get('terms') || {};
+    return {...(Settings.get('terms') || {}), refundPolicy: ''};
   },
 
   termsModal: async () => {
@@ -1642,7 +1745,7 @@ ${Footer.render()}
     Utils.modal(`
       <div class="modal-header"><h3 class="font-bold">환불규정</h3><button onclick="Utils.closeModal()" class="text-gray-400">&times;</button></div>
       <div class="modal-body space-y-4">
-        <div><pre class="text-sm text-gray-600 whitespace-pre-line bg-gray-50 p-3 rounded-xl">${Utils.escHtml(terms.refundPolicy || '')}</pre></div>
+        <div><pre class="text-sm text-gray-600 whitespace-pre-line bg-gray-50 p-3 rounded-xl">${Utils.escHtml(terms.refundPolicy || Refund.unavailable)}</pre></div>
       </div>`);
   },
 
@@ -1657,6 +1760,11 @@ ${Footer.render()}
     if (!s.date) { Utils.toast('날짜를 선택해주세요', 'warning'); return; }
     if (!s.scheduleId) { Utils.toast('회차를 선택해주세요', 'warning'); return; }
     if (pax === 0) { Utils.toast('탑승 인원을 선택해주세요', 'warning'); return; }
+    if (s.quotePending || s.restoring) { Utils.toast('할인 금액 확인 중입니다. 잠시 후 다시 눌러 주세요.', 'warning'); return; }
+    const choice = document.querySelector('input[name="special_discount"]:checked')?.value || '';
+    if (choice !== (s.specialDiscount?.type || '')) {
+      Utils.toast('특별할인 대상자를 선택하거나 해당 없음을 선택해 주세요.', 'warning'); return;
+    }
     // 다자녀 인원 검증
     const _sdVal2 = (CustomerPages._specialDiscounts||[]).find(s=>s.id===document.querySelector('input[name="special_discount"]:checked')?.value);
     if (_sdVal2?.id === 'sd-multi-child') {
@@ -1681,6 +1789,7 @@ ${Footer.render()}
     }
     // ── 탑승자 정보 수집 ──
     const passengerCards = document.querySelectorAll('.passenger-card');
+    const seats = CustomerPages._seats();
     const passengers = [];
     let passengerWarning = false;
     passengerCards.forEach((card, idx) => {
@@ -1691,8 +1800,16 @@ ${Footer.render()}
       const fareId = card.dataset.fareId || '';
       const label  = card.querySelector('.pax-label')?.textContent?.trim() || '';
       if (!pName) passengerWarning = true;
-      passengers.push({ idx: idx+1, name: pName, birth: pBirth, gender: pGender, nationality: pNat, fareId, label });
+      const bandType = card.querySelector('.pax-band')?.value;
+      passengers.push({ idx: idx+1, name: pName, birth: pBirth, gender: pGender, nationality: pNat, fareId, label, type:seats[idx]?.type, bandType });
     });
+    if (passengers.length !== pax || passengers.some((p,i) => p.fareId !== seats[i].fareId)) {
+      Utils.toast('요금과 탑승자 명단을 다시 확인해 주세요.', 'warning'); return;
+    }
+    const missingBand = passengers.find(p => ['local','group'].includes(p.type) && !p.bandType);
+    if (missingBand) {
+      Utils.toast(missingBand.idx+'번 탑승자의 팔찌 구분을 선택해 주세요.', 'warning'); return;
+    }
     if (passengerWarning) {
       Utils.toast('탑승자 이름을 모두 입력해주세요', 'warning'); return;
     }
@@ -1724,10 +1841,18 @@ ${Footer.render()}
     const sd = s.specialDiscount;
     const afterGroupDiscount = (gd && gd.isGroupDiscount) ? gd.finalPrice : total;
     const finalTotal = sd ? (afterGroupDiscount - sd.amount) : afterGroupDiscount;
-    const specialType = document.querySelector('input[name="special_discount"]:checked')?.value || '';
-    const specialId   = (document.getElementById('inp-special-id')?.value?.trim()) || specialType;   // 선택한 특별할인 ID(라디오 값). 기존에는 없는 입력칸을 읽어 항상 빈 값이었음
+    const specialType = sd?.type || '';
+    // Keep exact field values in this tab only; never send this draft to the API.
+    const fields = [...document.querySelectorAll('#form-section [id], #multi-child-input [id]')]
+      .filter(el => el.matches('input, select, textarea'))
+      .map(el => [el.id, el.type === 'checkbox' ? el.checked : el.value]);
+    const rows = [...passengerCards].map(card => [card.dataset.seat,
+      [...card.querySelectorAll('input,select')].map(el => el.value)]);
+    Store.set('bookingDraft', { fields, rows });
     Store.set('cart', {
       regionId, date: s.date, scheduleId: s.scheduleId,
+      refundTermsText: s.refundTermsText,
+      scheduleTime: CustomerPages._allSchedules.find(slot => slot.id === s.scheduleId)?.time || '',
       paxList, pax,
       paxDetail: Object.entries(fares).filter(([, f]) => f.count > 0).map(([fid, f]) => ({ fareId: fid, type: f.type, count: f.count })),
       total: finalTotal, totalAmount: finalTotal,
@@ -1736,7 +1861,9 @@ ${Footer.render()}
       groupDiscountAmount:  gd?.discountAmount  || 0,
       groupDiscountLabel:   gd?.discountLabel   || '',
       specialDiscountType:    specialType,
-      specialDiscountId:      specialId,
+      specialDiscountId:      specialType,
+      specialPassengerIndex:  sd?.passengerIndex,
+      childDiscountCounts:    sd?.counts,
       specialDiscountRate:    sd?.rate        || 0,
       specialDiscountAmount:  sd?.amount      || 0,
       specialDiscountFamily:  sd?.familyCount || 1,
@@ -1748,6 +1875,70 @@ ${Footer.render()}
       specials: specialChecks,
     });
     Router.go('/payment');
+  },
+
+  _restoreBooking: async (cart, draft, discountsReady) => {
+    const form = document.getElementById('form-section');
+    if (!form) return;
+    const state = CustomerPages._state;
+    const current = () => form === document.getElementById('form-section');
+    for (const [id, value] of draft.fields) {
+      const el = document.getElementById(id);
+      if (id === 'agree4' && el && cart.refundTermsText !== state.refundTermsText) el.checked = false;
+      else if (el && el.type === 'checkbox') el.checked = value;
+      else if (el) el.value = value;
+    }
+    const source = [...form.querySelectorAll('.source-btn')].find(btn => btn.textContent.trim() === cart.source);
+    if (source) CustomerPages.selectSource(cart.source, source);
+    let changed = false;
+    for (const line of cart.paxDetail) {
+      const fare = state.fares[line.fareId];
+      if (!fare || fare.type !== line.type) { changed = true; continue; }
+      fare.count = line.count;
+      document.getElementById('cnt-'+line.fareId).textContent = String(line.count);
+      document.getElementById('fare-'+line.fareId).querySelector('button').disabled = false;
+    }
+    CustomerPages.renderPassengersForm();
+    const saved = new Map(draft.rows);
+    for (const card of form.querySelectorAll('.passenger-card')) {
+      const values = saved.get(card.dataset.seat);
+      if (values) card.querySelectorAll('input,select').forEach((el,i) => { el.value = values[i]; });
+    }
+    state.date = cart.date;
+    const page = new Date(cart.date+'T12:00:00');
+    page.setDate(1);
+    CustomerPages._calCurrentDate = page;
+    CustomerPages.renderCalendar(page);
+    const day = document.querySelector('.cal-day.selected:not(.unavailable)');
+    const scheduleReady = day ? CustomerPages.selectDate(cart.date,day) : Promise.resolve();
+    if (!day) state.date = '';
+    await Promise.all([discountsReady, scheduleReady]);
+    if (!current()) return;
+    if (state.date === cart.date && !state.scheduleId) {
+      const slot = CustomerPages._allSchedules.find(s => s.id === cart.scheduleId);
+      const button = [...document.querySelectorAll('[data-schedule-id]')].find(el => el.dataset.scheduleId === cart.scheduleId);
+      if (slot?.available >= cart.pax && button) CustomerPages.selectSchedule(cart.scheduleId, button);
+    }
+    const discount = [...document.querySelectorAll('input[name="special_discount"]')]
+      .find(el => el.value === cart.specialDiscountId);
+    if (discount && !discount.disabled && !changed) {
+      discount.checked = true;
+      document.getElementById('multi-child-input')?.classList.toggle('hidden', discount.value !== 'sd-multi-child');
+      CustomerPages._syncDiscountChoices(CustomerPages._seats(), false);
+      if (Number.isInteger(cart.specialPassengerIndex)) {
+        const original = draft.rows[cart.specialPassengerIndex]?.[0];
+        const index = [...form.querySelectorAll('.passenger-card')].findIndex(el => el.dataset.seat === original);
+        document.getElementById('discount-passenger').value = String(index);
+      }
+    }
+    await CustomerPages.updateSummary();
+    if (!current()) return;
+    const total = CustomerPages._seats().reduce((sum,f) => sum + f.price,0)
+      - (state.groupDiscount?.discountAmount || 0) - (state.specialDiscount?.amount || 0);
+    if (!state.scheduleId) Utils.toast('입력 내용은 유지했습니다. 날짜와 잔여석을 확인해 회차를 다시 선택해 주세요.', 'warning');
+    else if (changed || total !== cart.total) Utils.toast('요금이나 할인 조건이 변경되었습니다. 금액을 확인해 주세요.', 'warning');
+    const focus = document.getElementById(state.scheduleId ? 'fare-section' : 'schedule-list');
+    if (focus) { focus.style.scrollMarginTop = '84px'; focus.scrollIntoView?.({block:'start'}); }
   },
 
   // ── 예약 확인/취소 ──────────────────────────────────────────
@@ -1886,12 +2077,12 @@ ${Footer.render()}`;
           regionName: r.regionName || r.regionId || '-',
           boardingPlace: r.boardingPlace || '-',
           date: r.date || '-',
-          schedule: r.scheduleTime || r.scheduleId || '-',
+          schedule: r.scheduleTime || '회차 시간 확인 필요',
           pax: r.pax || 1,
           totalAmount: r.totalPrice || 0, originalPrice: r.originalPrice || 0, groupDiscountAmount: r.groupDiscountAmount || 0, specialDiscountAmount: r.specialDiscountAmount || 0,
           name: r.name || '-', phone: r.phone || '-', status: st,
           statusBadge: statusLabelMap[st] || { cls:'bg-gray-100 text-gray-600', label: st },
-          cancelable: ['confirmed'].includes(st),
+          refundEstimate:r.refundEstimate, cancelable: ['confirmed','payment_done','pending','payment_pending'].includes(st),
           wristband: ['confirmed','checkedin'].includes(st), qr: BookingState.canIssue(r),
         };
       }
@@ -1913,16 +2104,74 @@ ${Footer.render()}`;
     CustomerPages._renderBookingResult(el, found);
   },
 
+  cancelResult: found => {
+    const q=found.refundEstimate;
+    if (!q) return '취소된 예약입니다. 환불 상태는 운영사에 문의해 주세요.';
+    return '예약이 취소되었습니다. '+Utils.escHtml(Refund.describe(q))+(q.manualReview && q.settledAmount==null?' 환불은 운영사 확인 대기 중입니다.':'');
+  },
+
+  cancelActions: found => {
+    const available = !!Refund.token(found.id);
+    return `<div class="rounded-xl border p-3 text-sm space-y-2">
+      <p>${available ? '취소 전 예약 상태와 환불 조건을 확인하세요.' : '예약한 탭에서 취소하거나 운영사에 문의해 주세요.'}</p>
+      ${available?`<button type="button" class="w-full border border-red-300 text-red-600 py-2 rounded-xl" data-no="${Utils.escHtml(found.id)}" onclick="CustomerPages.cancelBooking(this)">환불 조건 확인 후 예약 취소</button>`:''}
+      <button type="button" class="underline" onclick="CustomerPages.refundModal()">환불규정</button>
+      <button type="button" class="underline ml-3" onclick="Router.go('/inquiry')">운휴·청약철회 등 문의</button>
+    </div>`;
+  },
+
+  cancelBooking: async button => {
+    if(button.disabled) return;
+    const reservationNo=button.dataset.no;
+    const token=Refund.token(reservationNo);
+    if(!token) return Utils.toast('예약한 탭에서 다시 시도하거나 운영사에 문의해 주세요.','warning');
+    const send = args => API.post('/api/reservations/self-cancel',{reservationNo,token,...args});
+    button.disabled=true;
+    let preview;
+    try { preview=await send({action:'quote'}); }
+    catch { preview=null; }
+    finally { button.disabled=false; }
+    if(!preview?.success || !preview.data?.revision || !preview.data.refund)
+      return Utils.toast(Utils.escHtml(preview?.error || '환불 조건을 조회하지 못했습니다. 다시 조회해 주세요.'),'error');
+    const {revision,refund}=preview.data;
+    if (refund.closed) return Utils.toast(Refund.describe(refund), 'warning');
+    const modal=Utils.modal(`
+      <div class="modal-header"><h3 class="font-bold">예약 전체 취소</h3></div>
+      <div class="modal-body space-y-3">
+        <p>예약번호 ${Utils.escHtml(reservationNo)}</p>
+        <strong>${Utils.escHtml(Refund.describe(refund))}</strong>
+        <p>결제 취소 및 환불 지급은 운영사가 별도로 확인합니다.</p><p>취소하면 좌석이 반환됩니다. 취소한 예약은 되돌릴 수 없습니다.</p>
+        <div class="flex gap-2"><button data-back class="btn-outline p-3">예약 유지</button>
+        <button data-confirm class="btn-primary p-3">예약 취소 확정</button></div>
+        <p data-error role="alert" class="text-red-600"></p>
+      </div>`);
+    const confirm=modal.querySelector('[data-confirm]'), back=modal.querySelector('[data-back]');
+    back.onclick=()=>modal.remove();
+    confirm.onclick=async()=>{
+      if(confirm.disabled)return;
+      confirm.disabled=back.disabled=true;
+      const result=await send({action:'confirm',revision,cancelConfirmed:true}).catch(()=>null);
+      if(!result?.success || result.data?.status!=='cancelled'){
+        modal.querySelector('[data-error]').textContent=result?.error || '결과 확인이 필요합니다. 예약을 다시 조회해 주세요.';
+        back.disabled=false;
+        back.textContent='닫기';
+        return;
+      }
+      modal.remove();
+      try {sessionStorage.removeItem('amk.cancel.'+reservationNo);} catch {}
+      if(button.isConnected) {
+        const target=document.getElementById('booking-result');
+        if(target)target.innerHTML='<div class="rounded-xl p-4 bg-blue-50">'+CustomerPages.cancelResult({refundEstimate:result.data.refund})+'</div>';
+      }
+      Utils.toast('예약이 취소되었습니다.','success');
+    };
+  },
+
   // ★ 핫픽스: 예약 결과 렌더링 공통 함수 (checkBooking과 _autoCheckBooking에서 공유)
   _renderBookingResult: (el, found) => {
     const badge = found.statusBadge || { cls:'bg-gray-100 text-gray-600', label: found.status };
     const isCancelled = ['cancelled','refunded','noshow'].includes(found.status);
-    const isCancelable = found.cancelable !== false && !isCancelled;
-    const boardingDate = new Date(found.date + 'T00:00:00');
-    const hoursUntil   = (boardingDate - Date.now()) / 36e5;
-    const cancelWarning = hoursUntil > 0 && hoursUntil < 24
-      ? '<p class="text-xs text-orange-600 mt-1"><i class="fas fa-exclamation-triangle mr-1"></i>탑승 24시간 이내 취소 시 수수료가 발생합니다.</p>'
-      : '';
+    const cancelWarning = found.cancelable ? CustomerPages.cancelActions(found) : '';
     const maskPhone = (p) => {
       const d = (p||'').replace(/[^0-9]/g,'');
       if (d.length < 8) return p;
@@ -1962,7 +2211,7 @@ ${Footer.render()}`;
                   const pd = found.paxDetail || [];
                   if (pd.length > 0) {
                     return pd.map(p => {
-                      const lbl = p.type==='adult'?'성인':p.type==='child'?'소아':p.type==='infant'?'유아':p.type==='senior'?'경로':p.type;
+                      const lbl = Utils.fareLabel(p.type);
                       return lbl+' '+p.count+'명';
                     }).join(' / ');
                   }
@@ -2009,7 +2258,7 @@ ${Footer.render()}`;
           ${isCancelled ? `
           <div class="bg-red-50 rounded-xl p-3 text-xs text-red-700 text-center mb-3">
             <i class="fas fa-info-circle mr-1"></i>
-            ${found.status==='cancelled'?'취소된 예약입니다.' + ((found.contactName && found.contactPhone) ? ' 예약문의: ' + found.contactName + ' ☎ ' + found.contactPhone : ''):
+            ${found.status==='cancelled'?CustomerPages.cancelResult(found) + ((found.contactName && found.contactPhone) ? ' 예약문의: ' + found.contactName + ' ☎ ' + found.contactPhone : ''):
               found.status==='refunded'?'환불 처리가 완료된 예약입니다.':
               '노쇼 처리된 예약입니다. 고객센터 문의 요망.'}
           </div>` : cancelWarning ? `<div class="mb-3">${cancelWarning}</div>` : ''}
@@ -2037,14 +2286,7 @@ ${Footer.render()}`;
                 <i class="fas fa-copy"></i>예약번호 복사
               </button>
             </div>
-            ${isCancelable ? `
-            <button onclick="Utils.confirm('예약을 취소하시겠습니까?\\n\\n취소 정책:\\n• 탑승 7일 전: 전액 환불\\n• 탑승 3일 전: 90% 환불\\n• 탑승 1일 전: 50% 환불\\n• 당일: 환불 불가', () => {
-                document.getElementById('booking-result').innerHTML='<div class=\\'bg-green-50 border border-green-200 rounded-2xl p-6 text-center\\'><i class=\\'fas fa-check-circle text-green-400 text-3xl mb-3\\'></i><p class=\\'font-bold text-green-700 mb-1\\'>취소 요청이 접수되었습니다</p><p class=\\'text-sm text-gray-500\\'>환불 처리는 영업일 3~5일 소요됩니다.</p></div>';
-                Utils.toast('취소 요청 접수 완료','success');
-              })"
-              class="w-full border border-red-300 text-red-500 py-2.5 rounded-xl text-sm font-medium hover:bg-red-50 transition-colors flex items-center justify-center gap-2">
-              <i class="fas fa-times-circle"></i>예약 취소 신청
-            </button>` : ''}` : ''}
+            ` : ''}
             <div class="grid grid-cols-2 gap-2 mt-1">
               <button onclick="document.getElementById('booking-result').innerHTML=''"
                 class="border border-gray-200 text-gray-500 py-2.5 rounded-xl text-xs hover:bg-gray-50 transition-colors flex items-center justify-center gap-1">
@@ -2197,7 +2439,7 @@ ${Footer.render()}`;
                 customerService: r.customerService || '',
                 contactName: r.contactName || '', contactPhone: r.contactPhone || '',
                 date: r.date || '-',
-                schedule: r.scheduleTime || r.scheduleId || '-',
+                schedule: r.scheduleTime || '회차 시간 확인 필요',
                 pax: r.pax || 1,
                 paxDetail: r.paxDetail || [],
                 passengers: r.passengers || [],
@@ -2215,7 +2457,7 @@ ${Footer.render()}`;
                 phone: r.phone || '-',
                 status: st,
                 statusBadge: statusLabelMap[st] || { cls:'bg-gray-100 text-gray-600', label: st },
-                cancelable: ['confirmed','payment_done','payment_pending'].includes(st),
+                refundEstimate:r.refundEstimate, cancelable: ['confirmed','payment_done','pending','payment_pending'].includes(st),
                 wristband: ['confirmed','payment_done','checkedin'].includes(st),
                 qr: BookingState.canIssue(r),
               };
@@ -2232,11 +2474,11 @@ ${Footer.render()}`;
             found = {
               id: r.reservationNo || r.id, regionName: r.regionName || r.regionId || '-',
               boardingPlace: '-', date: r.date || '-',
-              schedule: r.scheduleId || '-', pax: r.pax || 1,
+              schedule: r.scheduleTime || '회차 시간 확인 필요', pax: r.pax || 1,
               totalAmount: r.totalPrice || 0, originalPrice: r.originalPrice || 0, groupDiscountAmount: r.groupDiscountAmount || 0, specialDiscountAmount: r.specialDiscountAmount || 0, name: r.name || '-',
               phone: r.phone || '-', status: st,
               statusBadge: statusLabelMap[st] || { cls:'bg-gray-100 text-gray-600', label: st },
-              cancelable: ['confirmed'].includes(st), wristband: ['confirmed'].includes(st), qr: BookingState.canIssue(r),
+              refundEstimate:r.refundEstimate, cancelable: ['confirmed','payment_done','pending','payment_pending'].includes(st), wristband: ['confirmed'].includes(st), qr: BookingState.canIssue(r),
               isTest: r.isTest,
             };
           }
@@ -2273,13 +2515,7 @@ ${Footer.render()}`;
       window.__amkTicket = found;
       const badge = found.statusBadge || { cls:'bg-gray-100 text-gray-600', label: found.status };
       const isCancelled = ['cancelled','refunded','noshow'].includes(found.status);
-      const isCancelable = found.cancelable !== false && !isCancelled;
-      // 탑승일 기준 취소 가능 여부 (24시간 전)
-      const boardingDate  = new Date(found.date + 'T00:00:00');
-      const hoursUntil    = (boardingDate - Date.now()) / 36e5;
-      const cancelWarning = hoursUntil > 0 && hoursUntil < 24
-        ? '<p class="text-xs text-orange-600 mt-1"><i class="fas fa-exclamation-triangle mr-1"></i>탑승 24시간 이내 취소 시 수수료가 발생합니다.</p>'
-        : '';
+      const cancelWarning = found.cancelable ? CustomerPages.cancelActions(found) : '';
 
       if (el) el.innerHTML = `
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
@@ -2336,9 +2572,9 @@ ${Footer.render()}`;
             ${isCancelled ? `
             <div class="mt-4 bg-red-50 rounded-xl p-3 text-xs text-red-700 text-center">
               <i class="fas fa-info-circle mr-1"></i>
-              ${found.status === 'cancelled' ? '취소된 예약입니다. 환불 문의: ☎ 1588-0000' :
+              ${found.status === 'cancelled' ? CustomerPages.cancelResult(found) :
                 found.status === 'refunded'  ? '환불 처리가 완료된 예약입니다.' :
-                '노쇼 처리된 예약입니다. 환불 불가 — 고객센터 문의 요망.'}
+                '미탑승 처리된 예약입니다. 환불 조건은 운영사에 문의해 주세요.'}
             </div>` : cancelWarning ? `<div class="mt-3">${cancelWarning}</div>` : ''}
 
             <!-- 액션 버튼 -->
@@ -2354,19 +2590,7 @@ ${Footer.render()}`;
                   <i class="fas fa-share-alt"></i>링크 공유
                 </button>
               </div>
-              ${isCancelable ? `
-              <button onclick="Utils.confirm('예약을 취소하시겠습니까?\\n\\n취소 정책:\\n• 탑승 7일 전: 전액 환불\\n• 탑승 3일 전: 90% 환불\\n• 탑승 1일 전: 50% 환불\\n• 당일: 환불 불가', () => {
-                document.getElementById('booking-result').innerHTML = '<div class=\\'bg-green-50 border border-green-200 rounded-2xl p-6 text-center\\'>'+
-                  '<i class=\\'fas fa-check-circle text-green-400 text-3xl mb-3\\'></i>'+
-                  '<p class=\\'font-bold text-green-700 mb-1\\'>취소 요청이 접수되었습니다</p>'+
-                  '<p class=\\'text-sm text-gray-500\\'>환불 처리는 영업일 3~5일 소요됩니다.</p>'+
-                  '<button onclick=\\'Router.go(\\\\\\'/ \\\\\\')\\'  class=\\'mt-4 btn-ocean px-6 py-2 text-sm\\'>홈으로</button>'+
-                  '</div>';
-                Utils.toast(\\'취소 요청 접수 완료\\', \\'success\\');
-              })"
-                class="w-full border border-red-300 text-red-500 py-2.5 rounded-xl text-sm font-medium hover:bg-red-50 transition-colors flex items-center justify-center gap-2">
-                <i class="fas fa-times-circle"></i>예약 취소 신청
-              </button>` : ''}` : ''}
+              ` : ''}
 
               <div class="grid grid-cols-2 gap-2 mt-1">
                 <button onclick="document.getElementById('booking-result').innerHTML='';document.getElementById('chk-resId').value='';document.getElementById('chk-phone').value=''"

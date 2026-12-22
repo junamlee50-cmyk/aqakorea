@@ -93,6 +93,7 @@ const Router = (() => {
   // 고정 세그먼트가 많을수록 먼저 매칭 (구체적 경로 우선)
   const _routes = []; // [{ pattern, handler, priority }]
   let _current = '';
+  let navigation = 0;
 
   // 패턴의 고정 세그먼트 수로 우선순위 계산 (높을수록 먼저)
   const _calcPriority = (pattern) => {
@@ -116,7 +117,16 @@ const Router = (() => {
   const go = (path, pushState=true) => {
     // 쿼리스트링 분리 (매칭은 pathname만)
     const [pathname] = path.split('?');
+    // Only a return to the same region can consume this in-tab draft.
+    if (_current.split('?')[0] === '/payment' && pathname !== '/payment') {
+      const cart = Store.get('cart');
+      if (cart && pathname !== '/reservation/' + encodeURIComponent(cart.regionId)) {
+        Store.set('bookingDraft', null);
+        Store.set('cart', null);
+      }
+    }
     _current = path;
+    const request = ++navigation;
     if (pushState && window.location.pathname + window.location.search !== path) {
       history.pushState({}, '', path);
     }
@@ -132,6 +142,7 @@ const Router = (() => {
     if (matched) {
       app.innerHTML = '<div class="flex items-center justify-center min-h-screen"><div class="loading-spinner"></div></div>';
       Promise.resolve(matched(params)).then(html => {
+        if (request !== navigation) return;
         if (html) app.innerHTML = html;
         window.scrollTo(0, 0);
         app.classList.add('fade-in');
@@ -161,7 +172,13 @@ const Router = (() => {
 
 // ── 유틸리티 ────────────────────────────────────────────────
 const Utils = {
+  fareLabel: type => ({adult:'성인', teen:'청소년', youth:'청소년', child:'어린이', infant:'유아',
+    senior:'경로', elder:'경로', local:'지역민', group:'단체'})[type] || '기타',
   // HTML 이스케이프 (XSS 방지)
+  sellerName: region => {
+    const name = region?.company?.name?.trim();
+    return name && !/운영법인$/.test(name) ? name : '판매자 정보 확인 필요';
+  },
   escHtml: (s) => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'),
   // 숫자 포맷
   money: (n) => Number(n||0).toLocaleString('ko-KR') + '원',
@@ -382,6 +399,28 @@ const Utils = {
     </div>`,
 };
 
+const Refund = {
+  unavailable: '환불규정을 확인할 수 없습니다. 예약 전 운영사에 문의해 주세요.',
+  describe(q) {
+    if (!q) return '환불 조건은 운영사 확인이 필요합니다.';
+    if (Number.isSafeInteger(q.settledAmount)) return '운영사 환불 확인액: '+q.settledAmount.toLocaleString('ko-KR')+'원.';
+    if (q.closed) return '직접 취소가 마감되었습니다. 운영사에 문의해 주세요.';
+    if (q.manualReview && q.refund == null) return '운영사가 예약 당시 약관과 결제 내역을 확인한 뒤 환불액을 안내합니다.';
+    if (q.paid === false) return '미결제·시험 예약으로 수수료와 환불액이 없습니다.';
+    if (q.refund == null || q.rate == null) return '운영사가 예약 당시 약관과 결제 내역을 확인한 뒤 환불액을 안내합니다.';
+    if (!q.amount) return '무료 예약으로 수수료와 환불액이 없습니다.';
+    const won = n => Number(n).toLocaleString('ko-KR')+'원';
+    return '결제 '+won(q.amount)+' · 예상 수수료 '+won(q.fee)+' · 예상 환불 '+won(q.refund)+' ('+q.rate+'%). 법정 예외 및 실결제 내역 확인 전 예상액입니다.';
+  },
+  token(no) {
+    try { return sessionStorage.getItem('amk.cancel.'+no); } catch { return null; }
+  },
+  remember(no,token) {
+    if (!no || !token) return;
+    try { sessionStorage.setItem('amk.cancel.'+no,token); } catch {}
+  }
+};
+
 // ── 관리자 설정 (localStorage 직접 편집) ─────────────────────
 const Settings = {
   _key: 'amk_settings',
@@ -407,7 +446,7 @@ const Settings = {
     touristSpots: {},
     // 약관·환불규정
     terms: {
-      refundPolicy: `탑승 3일 전까지 취소: 전액 환불\n탑승 1일 전 취소: 50% 환불\n당일 취소: 환불 불가\n기상악화·운휴: 전액 환불 또는 일정 변경`,
+      refundPolicy: '',
       safetyRules: `1. 구명조끼 착용 필수\n2. 안전요원 안내 준수\n3. 탑승 중 이동 금지\n4. 음식물 반입 금지\n5. 사진 촬영 시 안전 주의`,
       privacyPolicy: `개인정보 수집·이용 목적: 예약 및 탑승 관리\n수집 항목: 이름, 연락처, 생년월일\n보유 기간: 서비스 종료 후 1년`,
       serviceTerms: `아쿠아모빌리티코리아 서비스 이용약관`,

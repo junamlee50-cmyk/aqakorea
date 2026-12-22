@@ -407,7 +407,7 @@ ${metaTags}
 <script src="/static/vendor/chart.umd.min.js"></script>
 <script src="/static/qrcode.min.js"></script>
 <link rel="stylesheet" href="/static/style.css">
-<script src="/static/env-sandbox.js?v=350f5f4a73c0"></script>
+<script src="/static/env-sandbox.js?v=b810e98d810e"></script>
 <script>
 window.tailwind=window.tailwind||{};window.tailwind.config={theme:{extend:{colors:{navy:{'50':'#f0f4ff','100':'#e0e9ff','600':'#1e3a8a','700':'#1e40af','800':'#0a2d6b','900':'#071f4e'},ocean:{'400':'#22d3ee','500':'#06b6d4','600':'#0891b2','700':'#0e7490'},mint:{'400':'#4ade80','500':'#22c55e','600':'#16a34a'}},fontFamily:{sans:['Noto Sans KR','Apple SD Gothic Neo','sans-serif']}}}}
 window.__PAGE_DATA__ = ${JSON.stringify(pageData || {})}
@@ -416,18 +416,18 @@ window.__PAGE_DATA__ = ${JSON.stringify(pageData || {})}
 <body class="bg-gray-50 font-sans">
 <div id="app">${pageData?.searchIntro || ''}</div>
 <div id="toast-container"></div>
-<script src="/static/modules/core.js?v=350f5f4a73c0"></script>
-<script src="/static/modules/customer.js?v=350f5f4a73c0"></script>
-<script src="/static/modules/payment.js?v=350f5f4a73c0"></script>
-<script src="/static/modules/field.js?v=350f5f4a73c0"></script>
-<script src="/static/modules/admin.js?v=350f5f4a73c0"></script>
-<script src="/static/modules/stats.js?v=350f5f4a73c0"></script>
-<script src="/static/modules/seo.js?v=350f5f4a73c0"></script>
-<script src="/static/modules/ticket.js?v=350f5f4a73c0"></script>
-<script src="/static/modules/wristband-layout.js?v=350f5f4a73c0"></script>
-<script src="/static/modules/wristband-engine.js?v=350f5f4a73c0"></script>
-<script src="/static/modules/wristband-desk.js?v=350f5f4a73c0"></script>
-<script src="/static/app.js?v=350f5f4a73c0"></script>
+<script src="/static/modules/core.js?v=b810e98d810e"></script>
+<script src="/static/modules/customer.js?v=b810e98d810e"></script>
+<script src="/static/modules/payment.js?v=b810e98d810e"></script>
+<script src="/static/modules/field.js?v=b810e98d810e"></script>
+<script src="/static/modules/admin.js?v=b810e98d810e"></script>
+<script src="/static/modules/stats.js?v=b810e98d810e"></script>
+<script src="/static/modules/seo.js?v=b810e98d810e"></script>
+<script src="/static/modules/ticket.js?v=b810e98d810e"></script>
+<script src="/static/modules/wristband-layout.js?v=b810e98d810e"></script>
+<script src="/static/modules/wristband-engine.js?v=b810e98d810e"></script>
+<script src="/static/modules/wristband-desk.js?v=b810e98d810e"></script>
+<script src="/static/app.js?v=b810e98d810e"></script>
 <script>
 // PWA Service Worker 등록 - 새 버전은 안내 후 적용 (발권 중 강제 새로고침 금지)
 if ('serviceWorker' in navigator) {
@@ -490,31 +490,11 @@ app.get('/', (c) => {
 
 // 검색 유입용 공개 안내: 검색로봇과 방문자에게 동일한 실제 본문을 제공합니다.
 // SEO 랜딩 페이지 렌더링 헬퍼
-const renderFareTable = (fares: any[], fareNote: string) => `
-  <section class="mb-10">
-    <h2 class="text-xl font-bold mb-4">이용 요금</h2>
-    <div class="overflow-x-auto">
-      <table class="w-full border-collapse text-sm">
-        <thead><tr class="bg-blue-50"><th class="border px-4 py-2 text-left">권종</th><th class="border px-4 py-2 text-right">요금</th></tr></thead>
-        <tbody>${fares.map((f:any) => `<tr><td class="border px-4 py-2">${f.label}</td><td class="border px-4 py-2 text-right">${f.price === 0 ? '무료' : f.price.toLocaleString() + '원'}</td></tr>`).join('')}</tbody>
-      </table>
-    </div>
-    <p class="text-xs text-amber-700 mt-2 bg-amber-50 p-2 rounded">⚠️ ${fareNote}</p>
-  </section>`
-
-const renderScheduleBox = (schedules: string[], duration: number, note: string) => `
-  <section class="mb-10">
-    <h2 class="text-xl font-bold mb-4">운행 시간표</h2>
-    <div class="flex flex-wrap gap-2 mb-3">${schedules.map((t:string) => `<span class="bg-blue-100 text-blue-800 px-3 py-1 rounded text-sm">${t}</span>`).join('')}</div>
-    <p class="text-sm text-gray-600">▶ 1회 소요시간: 약 ${duration}분</p>
-    <p class="text-xs text-amber-700 mt-2 bg-amber-50 p-2 rounded">⚠️ ${note}</p>
-  </section>`
-
-const renderInfoBox = (info: any) => `
+const renderInfoBox = (info: any, reservation: string) => `
   <section class="mb-10 bg-gray-50 rounded-xl p-5">
-    <h2 class="text-xl font-bold mb-4">이용 안내 / 타는 곣</h2>
+    <h2 class="text-xl font-bold mb-4">이용 안내 / 타는 곳</h2>
     <dl class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-      <div><dt class="font-semibold text-gray-500">운영사</dt><dd>${info.operator || '미정'}</dd></div>
+      <div><dt class="font-semibold text-gray-500">운영사</dt><dd><a class="text-blue-700 underline" href="${reservation}">예약 화면에서 판매자 확인</a></dd></div>
       <div><dt class="font-semibold text-gray-500">탑승장</dt><dd>${info.boarding || '미정'}</dd></div>
       <div class="sm:col-span-2"><dt class="font-semibold text-gray-500">주소</dt><dd>${info.address || '미정'}</dd></div>
       <div><dt class="font-semibold text-gray-500">주차</dt><dd>${info.parking || '미정'}</dd></div>
@@ -548,9 +528,11 @@ for (const page of SEARCH_PAGES) {
     const meta = buildMeta({ title: page.title, description: page.description, canonicalUrl: canonical, structuredData })
 
     // 로컬비즈니스 스키마 (info가 있는 지역 페이지)
-    const infoSection = p.info ? renderInfoBox(p.info) : ''
-    const fareSection = p.info?.fares ? renderFareTable(p.info.fares, p.info.fareNote) : ''
-    const schedSection = p.info?.schedules ? renderScheduleBox(p.info.schedules, p.info.duration, p.info.scheduleNote) : ''
+    const infoSection = p.info ? renderInfoBox(p.info, p.reservation) : ''
+    const bookingInfo = p.info && p.reservation
+      ? `<section class="mb-10"><h2 class="text-xl font-bold mb-3">운행 시간표와 요금</h2>
+          <a href="${p.reservation}" class="text-blue-700 underline">예약 날짜를 선택해 회차별 출발 시간, 잔여석과 요금을 확인하세요.</a></section>`
+      : ''
     const faqSection = p.faq ? renderFaq(p.faq) : ''
 
     const navLinks = [
@@ -578,7 +560,7 @@ for (const page of SEARCH_PAGES) {
   <h1 class="text-2xl sm:text-3xl font-bold mb-6">${page.heading}</h1>
   <div class="prose max-w-none mb-8">${page.paragraphs.map((text:string) => `<p class="mb-4 leading-relaxed text-gray-700">${text}</p>`).join('')}</div>
   <nav class="flex flex-wrap gap-3 mb-10" aria-label="서비스 바로가기">${navLinks}</nav>
-  ${infoSection}${fareSection}${schedSection}${faqSection}
+  ${infoSection}${bookingInfo}${faqSection}
   ${SEARCH_INTRO}
 </main>
 <footer class="bg-gray-800 text-gray-300 text-xs py-8 mt-16">
