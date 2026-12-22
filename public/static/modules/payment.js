@@ -34,6 +34,10 @@ ${Navbar.render()}
 ${BookingState.testBanner()}
 <div style="padding-top:64px" class="min-h-screen bg-gray-50">
 <div class="max-w-5xl mx-auto px-4 py-8">
+  <button type="button" onclick="PaymentModule.editReservation()"
+    class="mb-4 inline-flex items-center gap-2 rounded-xl border border-cyan-700 bg-white px-4 py-3 text-sm font-bold text-cyan-800 hover:bg-cyan-50">
+    <i class="fas fa-arrow-left" aria-hidden="true"></i> 이전 단계 · 예약 정보 수정
+  </button>
   <!-- 진행 단계 -->
   <div class="bg-white rounded-2xl p-4 mb-6 shadow-sm">
     <div class="progress-steps justify-center">
@@ -138,6 +142,9 @@ ${BookingState.testBanner()}
     <div>
       <div class="summary-box sticky top-20">
         <div class="text-white/60 text-sm mb-1">결제 금액</div>
+        ${cart.specialDiscountAmount > 0 ? `<div class="summary-row mb-2">
+          <span>특별할인 · ${Number.isInteger(cart.specialPassengerIndex) ? (cart.specialPassengerIndex+1)+'번 탑승자' : cart.specialDiscountFamily+'명'}</span>
+          <span>−${Utils.money(cart.specialDiscountAmount)}</span></div>` : ''}
         <div class="summary-total text-4xl mb-6">${Utils.money(cart.total)}</div>
         <div class="space-y-2 text-sm mb-4">
           <div class="summary-row"><span class="text-white/70">지역</span><span class="text-white font-bold">${region.name}</span></div>
@@ -147,6 +154,10 @@ ${BookingState.testBanner()}
         </div>
         <button onclick="PaymentModule.processPayment('${cart.regionId}')" class="btn-ocean btn-xl mb-3">
           <i class="fas fa-lock mr-2"></i>${Utils.money(cart.total)} 결제하기
+        </button>
+        <button type="button" onclick="PaymentModule.editReservation()"
+          class="w-full mb-3 px-3 py-3 rounded-xl border border-white/40 text-white text-sm font-semibold hover:bg-white/10">
+          <i class="fas fa-arrow-left mr-1" aria-hidden="true"></i> 이전 단계 · 예약 정보 수정
         </button>
         <div class="text-center text-xs text-white/40">
           <i class="fas fa-shield-alt mr-1"></i> SSL 보안 결제${region.pgMerchant?.merchantId ? ' | ' + region.pgMerchant.merchantId : ''}
@@ -161,6 +172,13 @@ ${BookingState.testBanner()}
 </div>
 </div>
 ${Footer.render()}`;
+  },
+
+  editReservation: () => {
+    if (PaymentModule._submitting) return;
+    const cart = Store.get('cart');
+    if (!cart) return Router.go('/reservation');
+    Router.go('/reservation/' + encodeURIComponent(cart.regionId));
   },
 
   _selectedMethod: 'card',
@@ -178,12 +196,14 @@ ${Footer.render()}`;
     const cart = Store.get('cart');
     if (!cart || cart.regionId !== regionId) { Router.go('/reservation'); return; }
     const regRes = await API.get(`/api/regions/${encodeURIComponent(regionId)}`);
+    if (cart !== Store.get('cart')) return;
     if (!regRes.success || !BookingState.canBook(regRes.data)) { Utils.toast('현재 예약 접수가 불가능합니다.', 'warning'); return; }
     Utils.loading(true);
     // PG 분기 - 지역별 merchantId 결정
     const pgRes = await API.post('/api/payment/request', { regionId, amount: cart.total, testMode: BookingState.testMode });
     await new Promise(r => setTimeout(r, 1500));
     Utils.loading(false);
+    if (cart !== Store.get('cart')) return;
     if (!pgRes.success || !pgRes.data) { Utils.toast(pgRes.message || '결제 요청에 실패했습니다. 다시 시도해 주세요.', 'error'); return; }
     // 목업 결제창 표시
     PaymentModule.showMockPG(pgRes.data, cart, regionId);
@@ -241,6 +261,8 @@ ${Footer.render()}`;
       const res = await API.post('/api/reservations', { ...cart, name: `[테스트] ${cart.name || ''}`, totalAmount: cart.total, channel: 'online', isTest: true, testMode: true, paymentMethod: 'test', payMethod: '테스트(미청구)' });
       if (!res.success || !BookingState.number(res.data)) { Utils.toast(res.message || '예약 접수에 실패했습니다. 예약내역을 확인한 후 다시 시도해 주세요.', 'error'); return; }
       Store.set('lastReservation', { ...res.data, reservationId: BookingState.number(res.data) });
+      Store.set('cart', null);
+      Store.set('bookingDraft', null);
       Router.go('/payment/complete');
     } catch (e) {
       Utils.toast('예약 처리 결과를 확인할 수 없습니다. 예약내역을 먼저 확인해 주세요.', 'error');
