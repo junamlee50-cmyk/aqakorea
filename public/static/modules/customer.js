@@ -416,6 +416,17 @@ ${Footer.render()}
     const res = await API.get('/api/regions');
     const regions = (res.success && Array.isArray(res.data) ? res.data : []).filter(r => r.status !== 'hidden');
     setTimeout(() => Navbar.init(), 100);
+    // 이 탭에서 작성 중인 예약이 있으면 이어쓰기를 보여 준다(같은 탭의 sessionStorage 기준, 다른 기기·탭에는 나타나지 않음).
+    const resume = BookingSession.resolve();
+    const resumeRegion = resume && ['edit','checkout'].includes(resume.step) ? regions.find(r => r.id === resume.regionId) : null;
+    const resumeBox = resumeRegion ? `
+    <div class="mb-6 rounded-2xl border border-cyan-300 bg-cyan-50 p-4 flex flex-col md:flex-row items-center justify-between gap-3" id="resume-booking">
+      <div class="text-sm text-navy-800"><strong>작성 중인 예약이 있습니다.</strong> ${Utils.escHtml(resumeRegion.name)} 예약을 이어서 작성할 수 있습니다.</div>
+      <div class="flex gap-2">
+        <button type="button" class="btn-ocean px-4 py-2 text-sm" onclick="CustomerPages.resumeBooking()">예약 이어쓰기</button>
+        <button type="button" class="btn-outline px-4 py-2 text-sm" onclick="CustomerPages.discardBooking()">새 예약 시작</button>
+      </div>
+    </div>` : '';
     return `
 ${Navbar.render('reservation')}
 ${BookingState.testBanner()}
@@ -425,6 +436,7 @@ ${BookingState.testBanner()}
     <p class="text-white/70">지역을 선택하고 날짜·인원을 설정하세요</p>
   </div>
   <div class="max-w-5xl mx-auto px-4 py-10">
+    ${resumeBox}
     <div class="grid md:grid-cols-3 gap-6 mb-10">
       ${!regions.length ? '<p role="status">운영 상태를 확인할 수 없습니다. 잠시 후 다시 확인해 주세요.</p>' : ''}
     ${regions.map(r => `
@@ -610,10 +622,10 @@ ${noticeBannerHtml}
 
 <!-- 예약 메인 -->
 <div id="booking-editor" data-booking="${Utils.escHtml(booking.id)}" class="max-w-6xl mx-auto px-3 sm:px-4 py-6 sm:py-8">
+  <div class="flex justify-end mb-4">
+    <button type="button" class="text-sm underline" onclick="CustomerPages.restartBooking()">처음부터 새 예약</button>
+  </div>
   <div class="grid md:grid-cols-3 gap-4 sm:gap-8">
-    <div class="md:col-span-3 flex justify-end">
-      <button type="button" class="text-sm underline" onclick="CustomerPages.restartBooking()">처음부터 새 예약</button>
-    </div>
     <!-- 왼쪽: 예약 폼 -->
     <div class="md:col-span-2 space-y-4 sm:space-y-6 min-w-0">
       <!-- 날짜 선택 -->
@@ -769,10 +781,10 @@ ${noticeBannerHtml}
           </div>
         </div>
 
-        <!-- 섹션 4: 특이사항 -->
+        <!-- 섹션 3: 특이사항 -->
         <div class="mb-6">
           <div class="flex items-center gap-2 mb-3">
-            <div class="w-6 h-6 bg-cyan-500 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0">4</div>
+            <div class="w-6 h-6 bg-cyan-500 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0">3</div>
             <h3 class="font-semibold text-navy-800 text-sm">특이사항 <span class="text-xs text-gray-500 font-normal">(선택)</span></h3>
           </div>
           <div class="pl-8">
@@ -856,7 +868,7 @@ ${noticeBannerHtml}
     <div class="space-y-4 min-w-0">
       <div class="summary-box md:sticky md:top-20">
         <div class="text-white/60 text-sm mb-2">${region.name}</div>
-        <div class="text-white font-black text-xl mb-4" id="summary-region">${region.name} 수륙양용투어</div>
+        <div class="text-white font-black text-xl mb-4" id="summary-region">${Utils.escHtml(region.name.replace(/(?:\s*수륙양용투어)+$/, "").trimEnd() + " 수륙양용투어")}</div>
         <div class="space-y-2">
           <div class="summary-row"><span class="text-white/70 text-sm">선택 날짜</span><span class="text-white text-sm font-bold" id="sum-date">날짜를 선택하세요</span></div>
           <div class="summary-row"><span class="text-white/70 text-sm">선택 회차</span><span class="text-white text-sm font-bold" id="sum-time">회차를 선택하세요</span></div>
@@ -1120,6 +1132,24 @@ ${Footer.render()}
   // ── 예약 전 공통 상태 ───────────────────────────────────────
   _state: { date: '', scheduleId: '', fares: {}, source: '', regionId: '' },
   _allSchedules: [], // 날짜별 필터링을 위한 전체 회차 목록 저장
+
+  resumeBooking: () => {
+    const row = BookingSession.resolve();
+    if (!row || !['edit','checkout'].includes(row.step)) return Router.go('/reservation');
+    const path = '/reservation/' + encodeURIComponent(row.regionId);
+    history.pushState({amkBooking:row.id},'',path);
+    Router.go(path,false);
+  },
+
+  discardBooking: () => {
+    const row = BookingSession.resolve();
+    Utils.confirm('작성 중인 예약 내용을 지우고 새로 시작하시겠습니까?', () => {
+      if (row && ['edit','checkout'].includes(row.step)) BookingSession.update(row.id,'reset');
+      Store.set('cart',null);
+      Store.set('bookingDraft',null);
+      Router.go('/reservation');
+    });
+  },
 
   restartBooking: () => {
     const row = BookingSession.active();

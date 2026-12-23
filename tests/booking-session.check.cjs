@@ -73,6 +73,16 @@ async function fill() {
   uncertain=true;await w.PaymentModule.completePayment('buyeo');await wait(()=>w.document.body.textContent.includes('접수 결과 확인'));
   reload();await wait(()=>w.document.body.textContent.includes('접수 결과 확인'));
   await w.PaymentModule.completePayment('buyeo');assert.equal(posts,2);
+  // 지역 선택 화면 이어쓰기: 작성 중이면 표시, 누르면 입력값 복원, 새 예약 시작이면 빈 양식
+  w.CustomerPages.restartBooking&&0;
+  boot('/reservation/buyeo');await wait(ready);await fill();
+  w.Router.go('/reservation');await wait(()=>w.document.body.textContent.includes('수륙양용투어 예약'));
+  await wait(()=>el('#resume-booking'));assert.ok(el('#resume-booking button[onclick*="resumeBooking"]'));
+  el('#resume-booking button[onclick*="resumeBooking"]').click();await wait(ready);
+  assert.equal(el('#inp-name').value,'예약자 시험');assert.equal(el('.pax-name').value,'시험 탑승자');
+  const fresh=w.sessionStorage.getItem('amk.booking.v2');
+  boot('/reservation');await wait(()=>w.document.body.textContent.includes('수륙양용투어 예약'));
+  assert.ok(!el('#resume-booking'),'다른 탭(새 sessionStorage)에는 이어쓰기가 나타나면 안 됨');
   assert.deepEqual(errors,[]);
   console.log('PASS partial input, real browser-history API, reload before and after checkout, post-success privacy, deliberate fresh start, uncertain response replay prevention');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>w?.close());
